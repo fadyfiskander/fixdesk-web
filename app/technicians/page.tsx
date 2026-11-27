@@ -97,7 +97,7 @@ function TechnicianDetailItem({
   return (
     <div className="flex flex-col gap-1">
       <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className={breakAll ? "break-all" : "break-words"}>{children}</dd>
+      <dd className={breakAll ? "break-all" : "wrap-break-word"}>{children}</dd>
     </div>
   )
 }
@@ -596,7 +596,7 @@ function TechniciansPage() {
 
   return (
     <TooltipProvider delay={300}>
-      <div className="w-full">
+      <div className="h-full w-full bg-grid p-10">
         {/* Header */}
         <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
           <div>
@@ -688,10 +688,9 @@ function TechniciansPage() {
           )}
 
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[980px] border-collapse text-start">
+            <table className="w-full min-w-245 border-collapse text-start">
               <thead>
                 <tr className="bg-muted/40 text-xs font-medium text-muted-foreground">
-                  <th className="px-5 py-3 text-start">ID</th>
                   <th className="px-4 py-3 text-start">Name</th>
                   <th className="px-4 py-3 text-start">Phone</th>
                   <th className="px-4 py-3 text-start">Linked account</th>
@@ -739,18 +738,6 @@ function TechniciansPage() {
                         key={technician.id}
                         className="border-t border-border/70 text-sm transition-colors hover:bg-muted/30"
                       >
-                        <td className="px-5 py-3.5 text-muted-foreground">
-                          <Button
-                            type="button"
-                            variant="link"
-                            size="xs"
-                            className="h-auto p-0 text-xs font-normal text-muted-foreground hover:text-foreground"
-                            onClick={() => openDetails(technician.id)}
-                          >
-                            <bdi>{technician.id}</bdi>
-                          </Button>
-                        </td>
-
                         <td className="px-4 py-3.5">
                           {renamingId === technician.id ? (
                             <form
@@ -821,10 +808,17 @@ function TechniciansPage() {
                             </form>
                           ) : (
                             <div className="flex items-center gap-1.5">
-                              <span className="font-medium">
-                                {technician.fullName}
-                              </span>
-
+                              <Button
+                                type="button"
+                                variant="link"
+                                size="xs"
+                                className="h-auto p-0 text-xs font-normal hover:text-foreground"
+                                onClick={() => openDetails(technician.id)}
+                              >
+                                <span className="font-medium">
+                                  {technician.fullName}
+                                </span>
+                              </Button>
                               <Tooltip>
                                 <TooltipTrigger
                                   render={

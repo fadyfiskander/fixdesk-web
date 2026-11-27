@@ -8,8 +8,9 @@ import {
   Pencil,
   Plus,
   Power,
+  PowerOff,
   RefreshCw,
-  Trash2,
+  Tag,
   X,
 } from "lucide-react"
 
@@ -51,29 +52,49 @@ import {
   SetBrandActive,
 } from "@/services/Brands/brandServices"
 
+//#region Types & helpers
+
 type BrandFilter = "all" | "active"
 
 const skeletonRows = [0, 1, 2]
+
+const filterOptions: { value: BrandFilter; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "active", label: "Active only" },
+]
 
 function getErrorMessage(error: unknown, fallback: string) {
   return error instanceof Error && error.message ? error.message : fallback
 }
 
+//#endregion
+
+//#region Status badge
+
 function BrandStatusBadge({ isActive }: { isActive: boolean }) {
   return (
     <span
-      className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium ${
+      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${
         isActive
-          ? "bg-green-500/10 text-green-600"
+          ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
           : "bg-muted text-muted-foreground"
       }`}
     >
+      <span
+        className={`size-1.5 rounded-full ${
+          isActive ? "bg-emerald-500" : "bg-muted-foreground/50"
+        }`}
+      />
       {isActive ? "Active" : "Inactive"}
     </span>
   )
 }
 
+//#endregion
+
 function BrandsPage() {
+  //#region State
+
   const [brands, setBrands] = useState<Brand[]>([])
   const [filter, setFilter] = useState<BrandFilter>("all")
   const [isLoading, setIsLoading] = useState(true)
@@ -102,6 +123,15 @@ function BrandsPage() {
 
   const latestRequestId = useRef(0)
   const [reloadToken, setReloadToken] = useState(0)
+
+  //#endregion
+
+  // Skeleton only on the very first load; when switching filters we keep the
+  // current rows (dimmed) so the table never collapses and re-expands.
+  const showSkeleton = isLoading && brands.length === 0
+  const isRefreshing = isLoading && brands.length > 0
+
+  //#region Data loading
 
   useEffect(() => {
     const requestId = ++latestRequestId.current
@@ -165,6 +195,16 @@ function BrandsPage() {
     }
   }, [detailsId])
 
+  const retryLoadBrands = () => {
+    setIsLoading(true)
+    setLoadError(null)
+    setReloadToken((token) => token + 1)
+  }
+
+  //#endregion
+
+  //#region Filter & details handlers
+
   const changeFilter = (nextFilter: BrandFilter) => {
     if (nextFilter === filter) return
 
@@ -191,11 +231,9 @@ function BrandsPage() {
     setDetailsIsLoading(false)
   }
 
-  const retryLoadBrands = () => {
-    setIsLoading(true)
-    setLoadError(null)
-    setReloadToken((token) => token + 1)
-  }
+  //#endregion
+
+  //#region Create handler
 
   const handleCreateBrand = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -230,6 +268,10 @@ function BrandsPage() {
       setIsCreating(false)
     }
   }
+
+  //#endregion
+
+  //#region Rename handlers
 
   const startRename = (brand: Brand) => {
     setRenamingId(brand.id)
@@ -285,6 +327,10 @@ function BrandsPage() {
     }
   }
 
+  //#endregion
+
+  //#region Activate / deactivate handlers
+
   const handleDeactivate = async () => {
     if (!brandToDeactivate || isDeactivating) return
 
@@ -337,16 +383,17 @@ function BrandsPage() {
     }
   }
 
+  //#endregion
+
   return (
     <TooltipProvider delay={300}>
-      <div className="w-full">
-        {/* Header */}
-        <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
+      <div className="h-full w-full bg-grid px-4 py-7 sm:px-7 sm:py-9 lg:px-10">
+        {/* ───────── Region: Page header + create dialog ───────── */}
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="text-xl font-semibold tracking-tight">Brands</h1>
-
+            <h1 className="text-2xl font-semibold tracking-tight">Brands</h1>
             <p className="mt-1 text-sm text-muted-foreground">
-              Manage your product brands.
+              Manage the brands your products belong to.
             </p>
           </div>
 
@@ -359,34 +406,33 @@ function BrandsPage() {
           >
             <DialogTrigger render={<Button className="h-9 px-3.5" />}>
               <Plus className="size-4" />
-              Add Brand
+              Add brand
             </DialogTrigger>
 
             <DialogContent>
-              <form onSubmit={handleCreateBrand} className="space-y-4">
+              <form onSubmit={handleCreateBrand} className="space-y-5">
                 <DialogHeader>
-                  <DialogTitle>Add Brand</DialogTitle>
+                  <DialogTitle>Add brand</DialogTitle>
                   <DialogDescription>
                     Create a new brand for your products.
                   </DialogDescription>
                 </DialogHeader>
 
-                <div className="mt-4">
-                  <Field>
-                    <FieldLabel htmlFor="brand-name">Brand name</FieldLabel>
-                    <Input
-                      id="brand-name"
-                      name="name"
-                      placeholder="Brand name"
-                      autoComplete="off"
-                      disabled={isCreating}
-                      aria-invalid={createError ? true : undefined}
-                    />
-                    <FieldError>{createError}</FieldError>
-                  </Field>
-                </div>
+                <Field>
+                  <FieldLabel htmlFor="brand-name">Brand name</FieldLabel>
+                  <Input
+                    id="brand-name"
+                    name="name"
+                    placeholder="e.g. Samsung"
+                    autoComplete="off"
+                    autoFocus
+                    disabled={isCreating}
+                    aria-invalid={createError ? true : undefined}
+                  />
+                  <FieldError>{createError}</FieldError>
+                </Field>
 
-                <div className="mt-6 flex justify-end gap-2">
+                <div className="flex justify-end gap-2">
                   <Button
                     type="button"
                     variant="outline"
@@ -398,7 +444,7 @@ function BrandsPage() {
 
                   <Button type="submit" disabled={isCreating}>
                     {isCreating && <Loader2 className="animate-spin" />}
-                    Create Brand
+                    Create brand
                   </Button>
                 </div>
               </form>
@@ -406,111 +452,98 @@ function BrandsPage() {
           </Dialog>
         </div>
 
-        {/* Brands Table */}
-        <section className="overflow-hidden rounded-xl border border-border bg-card">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-4 sm:px-5">
-            <div>
-              <h2 className="text-sm font-semibold">Brands</h2>
-
-              <p className="mt-1 text-xs text-muted-foreground">
-                View and manage all your product brands.
-              </p>
-            </div>
-
-            <div className="flex items-center gap-3">
-              <div className="flex items-center gap-1 rounded-lg bg-muted p-1">
-                <Button
-                  type="button"
-                  size="xs"
-                  variant={filter === "all" ? "secondary" : "ghost"}
-                  aria-pressed={filter === "all"}
-                  onClick={() => changeFilter("all")}
-                >
-                  All
-                </Button>
-
-                <Button
-                  type="button"
-                  size="xs"
-                  variant={filter === "active" ? "secondary" : "ghost"}
-                  aria-pressed={filter === "active"}
-                  onClick={() => changeFilter("active")}
-                >
-                  Active
-                </Button>
-              </div>
-
-              <span className="text-xs text-muted-foreground">
-                {isLoading ? "Loading…" : `${brands.length} Brands`}
-              </span>
-            </div>
+        {/* ───────── Region: Filter + count ───────── */}
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <div
+            role="group"
+            aria-label="Filter brands"
+            className="inline-flex items-center gap-1 rounded-lg border border-border bg-card p-1"
+          >
+            {filterOptions.map(({ value, label }) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={filter === value}
+                onClick={() => changeFilter(value)}
+                className={`h-7 rounded-md px-3 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
+                  filter === value
+                    ? "bg-primary text-primary-foreground shadow-xs"
+                    : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
           </div>
 
+          <span
+            aria-live="polite"
+            className="text-xs text-muted-foreground tabular-nums"
+          >
+            {showSkeleton
+              ? "Loading…"
+              : `${brands.length} ${brands.length === 1 ? "brand" : "brands"}`}
+          </span>
+        </div>
+
+        {/* ───────── Region: Brands table ───────── */}
+        <section className="overflow-hidden rounded-xl border border-border bg-card shadow-xs">
           {actionError && (
             <div
               role="alert"
-              className="border-b border-border bg-destructive/10 px-4 py-2.5 text-xs text-destructive sm:px-5"
+              className="border-b border-border bg-destructive/10 px-5 py-2.5 text-xs text-destructive"
             >
               {actionError}
             </div>
           )}
 
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[640px] border-collapse text-start">
+          <div
+            aria-busy={isLoading}
+            className={`overflow-x-auto transition-opacity duration-150 ${
+              isRefreshing ? "pointer-events-none opacity-50" : ""
+            }`}
+          >
+            <table className="w-full min-w-140 border-collapse text-start">
               <thead>
                 <tr className="bg-muted/40 text-xs font-medium text-muted-foreground">
-                  <th className="px-5 py-3 text-start">ID</th>
-                  <th className="px-4 py-3 text-start">Name</th>
-                  <th className="px-4 py-3 text-start">Status</th>
-                  <th className="px-5 py-3 text-end">Actions</th>
+                  <th className="px-5 py-3 text-start">Name</th>
+                  <th className="w-44 px-5 py-3 text-start">Status</th>
+                  <th className="w-44 px-5 py-3 text-end">Actions</th>
                 </tr>
               </thead>
 
               <tbody>
-                {isLoading &&
+                {/* Loading rows (first load only) */}
+                {showSkeleton &&
                   skeletonRows.map((row) => (
                     <tr
                       key={`skeleton-${row}`}
-                      className="border-t border-border/70"
+                      className="h-14 border-t border-border/70"
                     >
-                      <td className="px-5 py-3.5">
-                        <Skeleton className="h-4 w-44" />
+                      <td className="px-5">
+                        <Skeleton className="h-4 w-40" />
                       </td>
-                      <td className="px-4 py-3.5">
-                        <Skeleton className="h-4 w-28" />
+                      <td className="px-5">
+                        <Skeleton className="h-6 w-20 rounded-full" />
                       </td>
-                      <td className="px-4 py-3.5">
-                        <Skeleton className="h-5 w-16 rounded-full" />
-                      </td>
-                      <td className="px-5 py-3.5">
-                        <Skeleton className="ms-auto h-5 w-16" />
+                      <td className="px-5">
+                        <Skeleton className="ms-auto h-6 w-24" />
                       </td>
                     </tr>
                   ))}
 
-                {!isLoading &&
+                {/* Data rows */}
+                {!showSkeleton &&
                   brands.map((brand) => (
                     <tr
                       key={brand.id}
-                      className="border-t border-border/70 text-sm transition-colors hover:bg-muted/30"
+                      className="group h-14 border-t border-border/70 text-sm transition-colors hover:bg-muted/30"
                     >
-                      <td className="px-5 py-3.5 text-muted-foreground">
-                        <Button
-                          type="button"
-                          variant="link"
-                          size="xs"
-                          className="h-auto p-0 text-xs font-normal text-muted-foreground hover:text-foreground"
-                          onClick={() => openDetails(brand.id)}
-                        >
-                          <bdi>{brand.id}</bdi>
-                        </Button>
-                      </td>
-
-                      <td className="px-4 py-3.5">
+                      <td className="px-5">
                         {renamingId === brand.id ? (
                           <form
                             onSubmit={(event) => handleRename(event, brand)}
-                            className="flex flex-col gap-1.5"
+                            className="flex flex-col gap-1.5 py-2"
                           >
                             <div className="flex items-center gap-1">
                               <Input
@@ -574,7 +607,14 @@ function BrandsPage() {
                           </form>
                         ) : (
                           <div className="flex items-center gap-1.5">
-                            <span className="font-medium">{brand.name}</span>
+                            <Button
+                              type="button"
+                              variant="link"
+                              className="h-auto p-0 text-sm font-medium text-foreground hover:underline"
+                              onClick={() => openDetails(brand.id)}
+                            >
+                              {brand.name}
+                            </Button>
 
                             <Tooltip>
                               <TooltipTrigger
@@ -583,7 +623,7 @@ function BrandsPage() {
                                     type="button"
                                     size="icon-xs"
                                     variant="ghost"
-                                    className="text-muted-foreground"
+                                    className="text-muted-foreground md:opacity-0 md:transition-opacity md:group-hover:opacity-100 md:focus-visible:opacity-100"
                                     aria-label={`Rename ${brand.name}`}
                                     onClick={() => startRename(brand)}
                                   />
@@ -597,56 +637,54 @@ function BrandsPage() {
                         )}
                       </td>
 
-                      <td className="px-4 py-3.5">
+                      <td className="px-5">
                         <BrandStatusBadge isActive={brand.isActive} />
                       </td>
 
-                      <td className="px-5 py-3.5 text-end">
-                        <div className="flex items-center justify-end gap-2">
-                          {brand.isActive ? (
-                            <Button
-                              type="button"
-                              size="xs"
-                              variant="ghost"
-                              className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                              onClick={() => {
-                                setDeactivateError(null)
-                                setBrandToDeactivate(brand)
-                              }}
-                            >
-                              <Trash2 />
-                              Delete
-                            </Button>
-                          ) : (
-                            <Button
-                              type="button"
-                              size="xs"
-                              variant="ghost"
-                              disabled={activatingId === brand.id}
-                              onClick={() => handleActivate(brand)}
-                            >
-                              {activatingId === brand.id ? (
-                                <Loader2 className="animate-spin" />
-                              ) : (
-                                <Power />
-                              )}
-                              Activate
-                            </Button>
-                          )}
-                        </div>
+                      <td className="px-5 text-end">
+                        {brand.isActive ? (
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="ghost"
+                            className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                            onClick={() => {
+                              setDeactivateError(null)
+                              setBrandToDeactivate(brand)
+                            }}
+                          >
+                            <PowerOff />
+                            Deactivate
+                          </Button>
+                        ) : (
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="ghost"
+                            disabled={activatingId === brand.id}
+                            onClick={() => handleActivate(brand)}
+                          >
+                            {activatingId === brand.id ? (
+                              <Loader2 className="animate-spin" />
+                            ) : (
+                              <Power />
+                            )}
+                            Activate
+                          </Button>
+                        )}
                       </td>
                     </tr>
                   ))}
 
+                {/* Empty / error state */}
                 {!isLoading && brands.length === 0 && (
                   <tr>
-                    <td
-                      colSpan={4}
-                      className="px-5 py-10 text-center text-sm text-muted-foreground"
-                    >
+                    <td colSpan={3} className="px-5 py-14 text-center">
                       {loadError ? (
                         <div className="flex flex-col items-center gap-3">
-                          <span className="text-destructive">{loadError}</span>
+                          <span className="text-sm text-destructive">
+                            {loadError}
+                          </span>
 
                           <Button
                             type="button"
@@ -658,10 +696,15 @@ function BrandsPage() {
                             Try again
                           </Button>
                         </div>
-                      ) : filter === "active" ? (
-                        "No active brands found."
                       ) : (
-                        "No brands found."
+                        <div className="flex flex-col items-center gap-2 text-muted-foreground">
+                          <Tag className="size-8 opacity-50" />
+                          <p className="text-sm">
+                            {filter === "active"
+                              ? "No active brands."
+                              : "No brands yet. Add your first one."}
+                          </p>
+                        </div>
                       )}
                     </td>
                   </tr>
@@ -671,7 +714,7 @@ function BrandsPage() {
           </div>
         </section>
 
-        {/* Delete (deactivate) warning */}
+        {/* ───────── Region: Deactivate confirmation ───────── */}
         <AlertDialog
           open={brandToDeactivate !== null}
           onOpenChange={(open) => {
@@ -683,16 +726,15 @@ function BrandsPage() {
         >
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Delete brand</AlertDialogTitle>
+              <AlertDialogTitle>Deactivate brand</AlertDialogTitle>
               <AlertDialogDescription className="space-y-2">
                 <span className="block font-medium text-foreground">
-                  هل تريد الحذف؟
+                  هل تريد إلغاء تفعيل هذه العلامة التجارية؟
                 </span>
                 <span className="block">
-                  Are you sure you want to delete “{brandToDeactivate?.name}”?
-                  Brands are never removed permanently — this will deactivate
-                  the brand so it can no longer be used. You can activate it
-                  again later.
+                  “{brandToDeactivate?.name}” will no longer be available for
+                  new products. Brands are never deleted permanently, so you can
+                  activate it again anytime.
                 </span>
               </AlertDialogDescription>
             </AlertDialogHeader>
@@ -711,13 +753,13 @@ function BrandsPage() {
                 onClick={handleDeactivate}
               >
                 {isDeactivating && <Loader2 className="animate-spin" />}
-                Yes, delete
+                Deactivate
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
 
-        {/* Brand details */}
+        {/* ───────── Region: Brand details ───────── */}
         <Dialog
           open={detailsId !== null}
           onOpenChange={(open) => {
@@ -743,29 +785,29 @@ function BrandsPage() {
             ) : detailsError ? (
               <p className="text-sm text-destructive">{detailsError}</p>
             ) : details ? (
-              <dl className="grid gap-3 text-sm">
-                <div className="flex flex-col gap-1">
-                  <dt className="text-xs text-muted-foreground">ID</dt>
-                  <dd className="break-all">
-                    <bdi>{details.id}</bdi>
-                  </dd>
-                </div>
-
-                <div className="flex flex-col gap-1">
-                  <dt className="text-xs text-muted-foreground">Name</dt>
+              <dl className="divide-y divide-border rounded-lg border border-border text-sm">
+                <div className="flex items-center justify-between gap-4 px-4 py-3">
+                  <dt className="text-muted-foreground">Name</dt>
                   <dd className="font-medium">{details.name}</dd>
                 </div>
 
-                <div className="flex flex-col gap-1">
-                  <dt className="text-xs text-muted-foreground">Status</dt>
+                <div className="flex items-center justify-between gap-4 px-4 py-3">
+                  <dt className="text-muted-foreground">Status</dt>
                   <dd>
                     <BrandStatusBadge isActive={details.isActive} />
+                  </dd>
+                </div>
+
+                <div className="flex items-center justify-between gap-4 px-4 py-3">
+                  <dt className="text-muted-foreground">ID</dt>
+                  <dd className="break-all text-end text-xs text-muted-foreground">
+                    <bdi>{details.id}</bdi>
                   </dd>
                 </div>
               </dl>
             ) : null}
 
-            <div className="mt-2 flex justify-end">
+            <div className="flex justify-end">
               <Button type="button" variant="outline" onClick={closeDetails}>
                 Close
               </Button>

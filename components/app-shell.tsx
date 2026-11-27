@@ -258,7 +258,7 @@ function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-360 flex-1 px-4 py-7 sm:px-7 sm:py-9 lg:px-10">
+      <main className="mx-auto w-full max-w-360 flex-1 ">
         {children}
       </main>
     </SidebarInset>

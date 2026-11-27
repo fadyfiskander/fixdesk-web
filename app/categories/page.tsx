@@ -1,5 +1,6 @@
 "use client"
 
+//#region imports
 import { useEffect, useRef, useState } from "react"
 import type { FormEvent } from "react"
 import {
@@ -8,8 +9,9 @@ import {
   Pencil,
   Plus,
   Power,
+  PowerOff,
   RefreshCw,
-  Trash2,
+  Tags,
   X,
 } from "lucide-react"
 
@@ -39,6 +41,7 @@ import {
   RenameCategory,
   SetCategoryActive,
 } from "@/services/Categories/categoryServices"
+//#endregion
 
 type CategoryFilter = "all" | "active"
 
@@ -46,6 +49,25 @@ const skeletonRows = [0, 1, 2]
 
 function getErrorMessage(error: unknown, fallback: string) {
   return error instanceof Error && error.message ? error.message : fallback
+}
+
+function StatusBadge({ isActive }: { isActive: boolean }) {
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${
+        isActive
+          ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+          : "bg-muted text-muted-foreground"
+      }`}
+    >
+      <span
+        className={`size-1.5 rounded-full ${
+          isActive ? "bg-emerald-500" : "bg-muted-foreground/50"
+        }`}
+      />
+      {isActive ? "Active" : "Inactive"}
+    </span>
+  )
 }
 
 function CategoriesPage() {
@@ -321,14 +343,15 @@ function CategoriesPage() {
 
   return (
     <TooltipProvider delay={300}>
-      <div className="w-full">
+      <div className="h-full w-full bg-grid px-4 py-7 sm:px-7 sm:py-9 lg:px-10">
         {/* Header */}
-        <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="text-xl font-semibold tracking-tight">Categories</h1>
-
+            <h1 className="text-2xl font-semibold tracking-tight">
+              Categories
+            </h1>
             <p className="mt-1 text-sm text-muted-foreground">
-              Manage your product categories.
+              Organize your products into categories.
             </p>
           </div>
 
@@ -341,36 +364,33 @@ function CategoriesPage() {
           >
             <DialogTrigger render={<Button className="h-9 px-3.5" />}>
               <Plus className="size-4" />
-              Add Category
+              Add category
             </DialogTrigger>
 
             <DialogContent>
-              <form onSubmit={handleCreateCategory} className="space-y-4">
+              <form onSubmit={handleCreateCategory} className="space-y-5">
                 <DialogHeader>
-                  <DialogTitle>Add Category</DialogTitle>
+                  <DialogTitle>Add category</DialogTitle>
                   <DialogDescription>
                     Create a new category for your products.
                   </DialogDescription>
                 </DialogHeader>
 
-                <div className="mt-4">
-                  <Field>
-                    <FieldLabel htmlFor="category-name">
-                      Category name
-                    </FieldLabel>
-                    <Input
-                      id="category-name"
-                      name="name"
-                      placeholder="Category name"
-                      autoComplete="off"
-                      disabled={isCreating}
-                      aria-invalid={createError ? true : undefined}
-                    />
-                    <FieldError>{createError}</FieldError>
-                  </Field>
-                </div>
+                <Field>
+                  <FieldLabel htmlFor="category-name">Category name</FieldLabel>
+                  <Input
+                    id="category-name"
+                    name="name"
+                    placeholder="e.g. Beverages"
+                    autoComplete="off"
+                    autoFocus
+                    disabled={isCreating}
+                    aria-invalid={createError ? true : undefined}
+                  />
+                  <FieldError>{createError}</FieldError>
+                </Field>
 
-                <div className="mt-6 flex justify-end gap-2">
+                <div className="flex justify-end gap-2">
                   <Button
                     type="button"
                     variant="outline"
@@ -382,7 +402,7 @@ function CategoriesPage() {
 
                   <Button type="submit" disabled={isCreating}>
                     {isCreating && <Loader2 className="animate-spin" />}
-                    Create Category
+                    Create category
                   </Button>
                 </div>
               </form>
@@ -390,63 +410,56 @@ function CategoriesPage() {
           </Dialog>
         </div>
 
-        {/* Categories Table */}
-        <section className="overflow-hidden rounded-xl border border-border bg-card">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-4 sm:px-5">
-            <div>
-              <h2 className="text-sm font-semibold">Categories</h2>
+        {/* Categories table */}
+        <section className="overflow-hidden rounded-xl bg-card shadow-xs border-t-2 border-t-red-500">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5">
+            <div className="flex items-center gap-1 rounded-lg bg-muted p-1">
+              <Button
+                type="button"
+                size="xs"
+                variant={filter === "all" ? "secondary" : "ghost"}
+                aria-pressed={filter === "all"}
+                onClick={() => changeFilter("all")}
+              >
+                All
+              </Button>
 
-              <p className="mt-1 text-xs text-muted-foreground">
-                View and manage all your product categories.
-              </p>
+              <Button
+                type="button"
+                size="xs"
+                variant={filter === "active" ? "secondary" : "ghost"}
+                aria-pressed={filter === "active"}
+                onClick={() => changeFilter("active")}
+              >
+                Active
+              </Button>
             </div>
 
-            <div className="flex items-center gap-3">
-              <div className="flex items-center gap-1 rounded-lg bg-muted p-1">
-                <Button
-                  type="button"
-                  size="xs"
-                  variant={filter === "all" ? "secondary" : "ghost"}
-                  aria-pressed={filter === "all"}
-                  onClick={() => changeFilter("all")}
-                >
-                  All
-                </Button>
-
-                <Button
-                  type="button"
-                  size="xs"
-                  variant={filter === "active" ? "secondary" : "ghost"}
-                  aria-pressed={filter === "active"}
-                  onClick={() => changeFilter("active")}
-                >
-                  Active
-                </Button>
-              </div>
-
-              <span className="text-xs text-muted-foreground">
-                {isLoading ? "Loading…" : `${categories.length} Categories`}
-              </span>
-            </div>
+            <span className="text-xs text-muted-foreground tabular-nums">
+              {isLoading
+                ? "Loading…"
+                : `${categories.length} ${
+                    categories.length === 1 ? "category" : "categories"
+                  }`}
+            </span>
           </div>
 
           {actionError && (
             <div
               role="alert"
-              className="border-b border-border bg-destructive/10 px-4 py-2.5 text-xs text-destructive sm:px-5"
+              className="border-b border-border bg-destructive/10 px-5 py-2.5 text-xs text-destructive"
             >
               {actionError}
             </div>
           )}
 
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[640px] border-collapse text-start">
+            <table className="w-full min-w-160 border-collapse text-start">
               <thead>
                 <tr className="bg-muted/40 text-xs font-medium text-muted-foreground">
-                  <th className="px-5 py-3 text-start">ID</th>
-                  <th className="px-4 py-3 text-start">Name</th>
-                  <th className="px-4 py-3 text-start">Status</th>
-                  <th className="px-5 py-3 text-end">Actions</th>
+                  <th className="px-5 py-2.5 text-start">Name</th>
+                  <th className="px-5 py-2.5 text-start">Status</th>
+                  <th className="px-5 py-2.5 text-end">Actions</th>
                 </tr>
               </thead>
 
@@ -457,17 +470,14 @@ function CategoriesPage() {
                       key={`skeleton-${row}`}
                       className="border-t border-border/70"
                     >
-                      <td className="px-5 py-3.5">
+                      <td className="px-5 py-4">
                         <Skeleton className="h-4 w-44" />
                       </td>
-                      <td className="px-4 py-3.5">
-                        <Skeleton className="h-4 w-28" />
+                      <td className="px-5 py-4">
+                        <Skeleton className="h-6 w-20 rounded-full" />
                       </td>
-                      <td className="px-4 py-3.5">
-                        <Skeleton className="h-5 w-16 rounded-full" />
-                      </td>
-                      <td className="px-5 py-3.5">
-                        <Skeleton className="ms-auto h-5 w-16" />
+                      <td className="px-5 py-4">
+                        <Skeleton className="ms-auto h-6 w-24" />
                       </td>
                     </tr>
                   ))}
@@ -476,25 +486,13 @@ function CategoriesPage() {
                   categories.map((category) => (
                     <tr
                       key={category.id}
-                      className="border-t border-border/70 text-sm transition-colors hover:bg-muted/30"
+                      className="group border-t border-border/70 text-sm transition-colors hover:bg-muted/30"
                     >
-                      <td className="px-5 py-3.5 text-muted-foreground">
-                        <Button
-                          type="button"
-                          variant="link"
-                          size="xs"
-                          className="h-auto p-0 text-xs font-normal text-muted-foreground hover:text-foreground"
-                          onClick={() => openDetails(category.id)}
-                        >
-                          <bdi>{category.id}</bdi>
-                        </Button>
-                      </td>
-
-                      <td className="px-4 py-3.5">
+                      <td className="h-14 px-5">
                         {renamingId === category.id ? (
                           <form
                             onSubmit={(event) => handleRename(event, category)}
-                            className="flex flex-col gap-1.5"
+                            className="flex flex-col gap-1.5 py-2"
                           >
                             <div className="flex items-center gap-1">
                               <Input
@@ -558,7 +556,14 @@ function CategoriesPage() {
                           </form>
                         ) : (
                           <div className="flex items-center gap-1.5">
-                            <span className="font-medium">{category.name}</span>
+                            <Button
+                              type="button"
+                              variant="link"
+                              className="h-auto p-0 text-sm font-medium text-foreground hover:underline"
+                              onClick={() => openDetails(category.id)}
+                            >
+                              {category.name}
+                            </Button>
 
                             <Tooltip>
                               <TooltipTrigger
@@ -567,7 +572,7 @@ function CategoriesPage() {
                                     type="button"
                                     size="icon-xs"
                                     variant="ghost"
-                                    className="text-muted-foreground"
+                                    className="text-muted-foreground md:opacity-0 md:transition-opacity md:group-hover:opacity-100 md:focus-visible:opacity-100"
                                     aria-label={`Rename ${category.name}`}
                                     onClick={() => startRename(category)}
                                   />
@@ -581,64 +586,53 @@ function CategoriesPage() {
                         )}
                       </td>
 
-                      <td className="px-4 py-3.5">
-                        <span
-                          className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium ${
-                            category.isActive
-                              ? "bg-green-500/10 text-green-600"
-                              : "bg-muted text-muted-foreground"
-                          }`}
-                        >
-                          {category.isActive ? "Active" : "Inactive"}
-                        </span>
+                      <td className="px-5">
+                        <StatusBadge isActive={category.isActive} />
                       </td>
 
-                      <td className="px-5 py-3.5 text-end">
-                        <div className="flex items-center justify-end gap-2">
-                          {category.isActive ? (
-                            <Button
-                              type="button"
-                              size="xs"
-                              variant="ghost"
-                              className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                              onClick={() => {
-                                setDeactivateError(null)
-                                setCategoryToDeactivate(category)
-                              }}
-                            >
-                              <Trash2 />
-                              Delete
-                            </Button>
-                          ) : (
-                            <Button
-                              type="button"
-                              size="xs"
-                              variant="ghost"
-                              disabled={activatingId === category.id}
-                              onClick={() => handleActivate(category)}
-                            >
-                              {activatingId === category.id ? (
-                                <Loader2 className="animate-spin" />
-                              ) : (
-                                <Power />
-                              )}
-                              Activate
-                            </Button>
-                          )}
-                        </div>
+                      <td className="px-5 text-end">
+                        {category.isActive ? (
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="ghost"
+                            className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                            onClick={() => {
+                              setDeactivateError(null)
+                              setCategoryToDeactivate(category)
+                            }}
+                          >
+                            <PowerOff />
+                            Deactivate
+                          </Button>
+                        ) : (
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="ghost"
+                            disabled={activatingId === category.id}
+                            onClick={() => handleActivate(category)}
+                          >
+                            {activatingId === category.id ? (
+                              <Loader2 className="animate-spin" />
+                            ) : (
+                              <Power />
+                            )}
+                            Activate
+                          </Button>
+                        )}
                       </td>
                     </tr>
                   ))}
 
                 {!isLoading && categories.length === 0 && (
                   <tr>
-                    <td
-                      colSpan={4}
-                      className="px-5 py-10 text-center text-sm text-muted-foreground"
-                    >
+                    <td colSpan={3} className="px-5 py-14 text-center">
                       {loadError ? (
                         <div className="flex flex-col items-center gap-3">
-                          <span className="text-destructive">{loadError}</span>
+                          <span className="text-sm text-destructive">
+                            {loadError}
+                          </span>
 
                           <Button
                             type="button"
@@ -650,10 +644,15 @@ function CategoriesPage() {
                             Try again
                           </Button>
                         </div>
-                      ) : filter === "active" ? (
-                        "No active categories found."
                       ) : (
-                        "No categories found."
+                        <div className="flex flex-col items-center gap-2 text-muted-foreground">
+                          <Tags className="size-8 opacity-50" />
+                          <p className="text-sm">
+                            {filter === "active"
+                              ? "No active categories."
+                              : "No categories yet. Add your first one."}
+                          </p>
+                        </div>
                       )}
                     </td>
                   </tr>
@@ -663,7 +662,7 @@ function CategoriesPage() {
           </div>
         </section>
 
-        {/* Delete (deactivate) warning */}
+        {/* Deactivate confirmation */}
         <Dialog
           open={categoryToDeactivate !== null}
           onOpenChange={(open) => {
@@ -675,18 +674,17 @@ function CategoriesPage() {
         >
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Delete category</DialogTitle>
+              <DialogTitle>Deactivate category</DialogTitle>
               <DialogDescription>
-                Are you sure you want to delete “{categoryToDeactivate?.name}”?
-                Categories are never removed permanently — this will deactivate
-                the category so it can no longer be used. You can activate it
-                again later.
+                “{categoryToDeactivate?.name}” will no longer be available for
+                new products. Categories are never deleted permanently, so you
+                can activate it again anytime.
               </DialogDescription>
             </DialogHeader>
 
             <FieldError>{deactivateError}</FieldError>
 
-            <div className="mt-2 flex justify-end gap-2">
+            <div className="flex justify-end gap-2">
               <Button
                 type="button"
                 variant="outline"
@@ -706,7 +704,7 @@ function CategoriesPage() {
                 onClick={handleDeactivate}
               >
                 {isDeactivating && <Loader2 className="animate-spin" />}
-                Yes, deactivate
+                Deactivate
               </Button>
             </div>
           </DialogContent>
@@ -738,42 +736,30 @@ function CategoriesPage() {
             ) : detailsError ? (
               <p className="text-sm text-destructive">{detailsError}</p>
             ) : details ? (
-              <dl className="grid gap-3 text-sm">
-                <div className="flex flex-col gap-1">
-                  <dt className="text-xs text-muted-foreground">ID</dt>
-                  <dd className="break-all">
-                    <bdi>{details.id}</bdi>
-                  </dd>
-                </div>
-
-                <div className="flex flex-col gap-1">
-                  <dt className="text-xs text-muted-foreground">Name</dt>
+              <dl className="divide-y divide-border rounded-lg border border-border text-sm">
+                <div className="flex items-center justify-between gap-4 px-4 py-3">
+                  <dt className="text-muted-foreground">Name</dt>
                   <dd className="font-medium">{details.name}</dd>
                 </div>
 
-                <div className="flex flex-col gap-1">
-                  <dt className="text-xs text-muted-foreground">Status</dt>
+                <div className="flex items-center justify-between gap-4 px-4 py-3">
+                  <dt className="text-muted-foreground">Status</dt>
                   <dd>
-                    <span
-                      className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium ${
-                        details.isActive
-                          ? "bg-green-500/10 text-green-600"
-                          : "bg-muted text-muted-foreground"
-                      }`}
-                    >
-                      {details.isActive ? "Active" : "Inactive"}
-                    </span>
+                    <StatusBadge isActive={details.isActive} />
+                  </dd>
+                </div>
+
+                <div className="flex items-center justify-between gap-4 px-4 py-3">
+                  <dt className="text-muted-foreground">ID</dt>
+                  <dd className="break-all text-end text-xs text-muted-foreground">
+                    <bdi>{details.id}</bdi>
                   </dd>
                 </div>
               </dl>
             ) : null}
 
-            <div className="mt-2 flex justify-end">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={closeDetails}
-              >
+            <div className="flex justify-end">
+              <Button type="button" variant="outline" onClick={closeDetails}>
                 Close
               </Button>
             </div>

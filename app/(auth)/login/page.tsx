@@ -1,4 +1,3 @@
-
 "use client"
 
 import { useState } from "react"
@@ -31,7 +30,7 @@ function Login() {
     setError(null)
 
     try {
-        const authResult = await LoginUser(userName, password)
+      const authResult = await LoginUser(userName, password)
       localStorage.setItem("token", authResult.accessToken)
 
       window.location.assign("/")
@@ -44,7 +43,7 @@ function Login() {
   }
 
   return (
-    <div className="flex min-h-screen w-full flex-col items-center justify-center gap-4 px-4">
+    <div className="bg-grid flex min-h-screen w-full flex-col items-center justify-center gap-4 px-4">
       <form
         onSubmit={handleSubmit}
         className="flex w-full max-w-sm flex-col gap-5 rounded-md border bg-card p-8 shadow-md"
@@ -60,10 +59,7 @@ function Login() {
         </div>
 
         <div className="flex flex-col gap-2">
-          <label
-            htmlFor="userName"
-            className="text-sm font-medium"
-          >
+          <label htmlFor="userName" className="text-sm font-medium">
             User Name
           </label>
 
@@ -75,15 +71,12 @@ function Login() {
             autoComplete="username"
             disabled={loading}
             placeholder="Enter your user name"
-            className="rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+            className="rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
           />
         </div>
 
         <div className="flex flex-col gap-2">
-          <label
-            htmlFor="password"
-            className="text-sm font-medium"
-          >
+          <label htmlFor="password" className="text-sm font-medium">
             Password
           </label>
 
@@ -95,7 +88,7 @@ function Login() {
             autoComplete="current-password"
             disabled={loading}
             placeholder="Enter your password"
-            className="rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+            className="rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
           />
         </div>
 
@@ -112,7 +105,7 @@ function Login() {
         <button
           type="submit"
           disabled={loading}
-          className="flex items-center justify-center gap-2 rounded-md bg-primary px-3 py-2.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+          className="flex items-center justify-center gap-2 rounded-md bg-primary px-3 py-2.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
         >
           {loading ? (
             <>

@@ -91,7 +91,7 @@ function DeviceDetailItem({
   return (
     <div className="flex flex-col gap-1">
       <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className={breakAll ? "break-all" : "break-words"}>{children}</dd>
+      <dd className={breakAll ? "break-all" : "wrap-break-word"}>{children}</dd>
     </div>
   )
 }
@@ -390,7 +390,7 @@ function DevicesPage() {
   ]
 
   return (
-    <div className="w-full">
+    <div className="h-full w-full bg-grid p-10">
       <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-xl font-semibold tracking-tight">Devices</h1>
@@ -486,10 +486,9 @@ function DevicesPage() {
         )}
 
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[980px] border-collapse text-start">
+          <table className="w-full min-w-245 border-collapse text-start">
             <thead>
               <tr className="bg-muted/40 text-xs font-medium text-muted-foreground">
-                <th className="px-5 py-3 text-start">ID</th>
                 <th className="px-4 py-3 text-start">Model</th>
                 <th className="px-4 py-3 text-start">Serial number</th>
                 <th className="px-4 py-3 text-start">Brand</th>
@@ -521,19 +520,16 @@ function DevicesPage() {
                       key={device.id}
                       className="border-t border-border/70 text-sm transition-colors hover:bg-muted/30"
                     >
-                      <td className="px-5 py-3.5 text-muted-foreground">
+                      <td className="px-4 py-3.5 font-medium">
                         <Button
                           type="button"
                           variant="link"
                           size="xs"
-                          className="h-auto p-0 text-xs font-normal text-muted-foreground hover:text-foreground"
+                          className="h-auto p-0 text-xs font-normal  hover:text-foreground"
                           onClick={() => openDetails(device.id)}
                         >
-                          <bdi>{device.id}</bdi>
+                          {device.model}
                         </Button>
-                      </td>
-                      <td className="px-4 py-3.5 font-medium">
-                        {device.model}
                       </td>
                       <td className="px-4 py-3.5 text-muted-foreground">
                         {device.serialNumber ? (
