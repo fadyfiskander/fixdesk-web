@@ -176,7 +176,7 @@ export function EntityPicker({
   )
 
   return (
-    <div className="flex items-center gap-1.5">
+    <div className="flex w-full min-w-0 items-center gap-1.5">
       <Popover open={isOpen} onOpenChange={handleOpenChange}>
         <PopoverTrigger
           render={
@@ -185,12 +185,12 @@ export function EntityPicker({
               variant="outline"
               autoFocus={autoFocusTrigger}
               disabled={disabled}
-              className="h-9 w-full justify-between font-normal"
+              className="h-9 min-w-0 flex-1 shrink justify-between font-normal"
             />
           }
         >
           <span
-            className={`truncate ${selectedOption ? "" : "text-muted-foreground"}`}
+            className={`min-w-0 truncate ${selectedOption ? "" : "text-muted-foreground"}`}
           >
             {triggerLabel}
           </span>
