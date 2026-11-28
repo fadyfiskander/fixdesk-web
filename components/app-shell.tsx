@@ -5,6 +5,7 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 import {
   Bell,
+  ClipboardList,
   Home,
   Languages,
   Package,
@@ -35,6 +36,7 @@ type NavKey =
   | "categories"
   | "brands"
   | "products"
+  | "tickets"
   | "customers"
   | "technicians"
   | "devices"
@@ -49,6 +51,7 @@ const navItems: {
 }[] = [
   { url: "/", icon: Home, labelKey: "categories" },
   { url: "/brands", icon: Tag, labelKey: "brands" },
+  { url: "/tickets", icon: ClipboardList, labelKey: "tickets" },
   { url: "/customers", icon: Users, labelKey: "customers" },
   { url: "/technicians", icon: Wrench, labelKey: "technicians" },
   { url: "/devices", icon: Smartphone, labelKey: "devices" },
@@ -81,6 +84,7 @@ const translations = {
       categories: "Categories",
       brands: "Brands",
       products: "Products",
+      tickets: "Repair tickets",
       customers: "Customers",
       technicians: "Technicians",
       devices: "Devices",
@@ -100,6 +104,7 @@ const translations = {
       categories: "الفئات",
       brands: "الماركات",
       products: "المنتجات",
+      tickets: "تذاكر الإصلاح",
       customers: "العملاء",
       technicians: "الفنيون",
       devices: "الأجهزة",
