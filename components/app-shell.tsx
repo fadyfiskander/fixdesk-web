@@ -30,6 +30,7 @@ import {
   SidebarSeparator,
   SidebarTrigger,
 } from "@/components/ui/sidebar"
+import { GetCurrentUserInfo } from "@/services/Users/userServices"
 
 type Language = "en" | "ar"
 type NavKey =
@@ -144,11 +145,49 @@ function AppShell({ children }: { children: React.ReactNode }) {
   const copy = translations[language]
   const activeItem =
     navItems.find((item) => item.url === pathname) ?? navItems[0]
-
+  const [currentUserUsername, SetCurrentUserUsername] = React.useState<string>();
+  const [currentUserRole, SetCurrentUserRole] = React.useState<string>();
+    
   React.useEffect(() => {
     document.documentElement.lang = language
     document.documentElement.dir = direction
   }, [direction, language])
+
+  React.useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "l" && event.ctrlKey) {
+        event.preventDefault()
+        toggleLanguage()
+      }
+    }
+
+
+    window.addEventListener("keydown", handleKeyDown)
+
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown)
+    }
+  }, [])
+
+  // React.useEffect(() => {
+  //   const handleStorageChange = (event: StorageEvent) => {
+  //     if (event.key === languageStorageKey) {
+  //       window.dispatchEvent(new Event("fixDesk-language-change"))
+  //     }
+  //   }
+    
+  //   window.addEventListener("storage", handleStorageChange)
+
+  //   return () => {
+  //     window.removeEventListener("storage", handleStorageChange)
+  //   }
+  // }, [])
+
+
+  React.useEffect(() => {
+    SetCurrentUserUsername(JSON.parse(sessionStorage.getItem("currentUser-displayName") || "null"));
+    SetCurrentUserRole(JSON.parse(sessionStorage.getItem("currentUser-role") || "null"));
+  }, []);
 
   function toggleLanguage() {
     const nextLanguage = isArabic ? "en" : "ar"
@@ -215,16 +254,24 @@ function AppShell({ children }: { children: React.ReactNode }) {
         </SidebarGroup>
       </SidebarContent>
 
-      <SidebarFooter className="gap-3 px-3 pt-2 pb-4 group-data-[collapsible=icon]:items-center group-data-[collapsible=icon]:px-2">
+
+      <SidebarFooter className="px-3 pt-2 pb-4 group-data-[collapsible=icon]:hidden">
         <SidebarSeparator className="mx-0 w-full" />
-        <div className="flex items-center gap-2.5 px-1 py-1 group-data-[collapsible=icon]:justify-center">
+        <div className="flex items-center gap-2.5 px-1 py-1">
           <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold text-foreground">
-            JD
+            {currentUserUsername &&
+            currentUserUsername.split(" ").length > 1
+              ? currentUserUsername.split(" ")[0][0] +
+                currentUserUsername.split(" ")[1][0]
+              : currentUserUsername
+              ? currentUserUsername[0]
+              : ""  
+            }
           </div>
           <div className="min-w-0 flex-1 group-data-[collapsible=icon]:hidden">
-            <p className="truncate text-xs font-medium">{copy.profile}</p>
+            <p className="truncate text-xs font-medium">{currentUserUsername}</p>
             <p className="mt-0.5 truncate text-[11px] text-sidebar-foreground/55">
-              {copy.role}
+              {currentUserRole}
             </p>
           </div>
         </div>

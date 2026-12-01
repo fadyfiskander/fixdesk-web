@@ -92,3 +92,16 @@ export async function GetUsers(): Promise<User[]> {
 
   return res.json()
 }
+
+export async function GetCurrentUserInfo(): Promise<User> {
+  const res = await fetch(`${BaseUrl}/users/current`, {
+    method: "GET",
+    headers: getAuthHeaders(),
+  })
+
+  if (!res.ok) {
+    await handleError(res)
+  }
+
+  return res.json()
+}

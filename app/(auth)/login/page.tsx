@@ -5,6 +5,7 @@ import type { FormEvent } from "react"
 import { Loader2, LogIn } from "lucide-react"
 import { BaseUrl } from "@/services/baseUrl"
 import { LoginUser } from "@/services/auth/authServices"
+import { GetCurrentUserInfo } from "@/services/Users/userServices"
 
 function Login() {
   const [error, setError] = useState<string | null>(null)
@@ -32,6 +33,10 @@ function Login() {
     try {
       const authResult = await LoginUser(userName, password)
       localStorage.setItem("token", authResult.accessToken)
+
+      const currentUser = await GetCurrentUserInfo();
+      sessionStorage.setItem("currentUser-displayName", JSON.stringify(currentUser.displayName));
+      sessionStorage.setItem("currentUser-role", JSON.stringify(currentUser.role));
 
       window.location.assign("/")
     } catch (error) {
