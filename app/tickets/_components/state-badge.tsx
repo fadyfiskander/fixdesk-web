@@ -1,17 +1,22 @@
-import { ticketStateLabel, ticketStateTone } from "@/lib/tickets"
-import { cn } from "@/lib/utils"
+import { StatusBadge } from "@/components/data-view"
+import type { BadgeTone } from "@/components/data-view"
+import { ticketStateLabel } from "@/lib/tickets"
 
-// Shared by the tickets table and the ticket detail dialog.
+const STATE_TONES: Record<RepairTicketState, BadgeTone> = {
+  Delivered: "success",
+  Ready: "info",
+  InRepair: "warning",
+  AwaitingApproval: "violet",
+  Rejected: "danger",
+  Cancelled: "muted",
+  Received: "neutral",
+}
+
+// Shared by the tickets list and the ticket detail dialog.
 export function StateBadge({ state }: { state: RepairTicketState }) {
   return (
-    <span
-      className={cn(
-        "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium",
-        ticketStateTone(state)
-      )}
-    >
-      <span className="size-1.5 rounded-full bg-current" />
+    <StatusBadge tone={STATE_TONES[state] ?? "muted"}>
       {ticketStateLabel(state)}
-    </span>
+    </StatusBadge>
   )
 }

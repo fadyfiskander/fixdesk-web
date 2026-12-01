@@ -1,9 +1,9 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
-import type { FormEvent, ReactNode } from "react"
+//#region imports
+import { useMemo, useState } from "react"
+import type { FormEvent } from "react"
 import {
-  Check,
   Link2,
   Link2Off,
   Loader2,
@@ -11,20 +11,36 @@ import {
   Plus,
   Power,
   RefreshCw,
-  Trash2,
-  X,
+  UserCog,
+  UserRound,
+  Wrench,
 } from "lucide-react"
 
 import AppShell from "@/components/app-shell"
-import { Button } from "@/components/ui/button"
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
-import { Field, FieldError, FieldLabel } from "@/components/ui/field"
+  ActiveStatusBadge,
+  ConfirmDialog,
+  DataList,
+  DataRow,
+  DetailFooter,
+  DetailIdentity,
+  DetailInfoList,
+  DetailInfoRow,
+  DetailMessage,
+  DetailPanel,
+  DetailPlaceholder,
+  FilterTabs,
+  FormDialog,
+  InitialsAvatar,
+  InlineAlert,
+  ListToolbar,
+  MasterDetail,
+  PageContainer,
+  PageHeader,
+  StatusBadge,
+} from "@/components/data-view"
+import { Button } from "@/components/ui/button"
+import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import {
   Select,
@@ -33,13 +49,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { Skeleton } from "@/components/ui/skeleton"
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip"
+import { useAsyncData } from "@/lib/hooks/use-async-data"
+import { useRecordDetails } from "@/lib/hooks/use-record-details"
+import { getErrorMessage } from "@/lib/tickets"
 import {
   CreateTechnician,
   GetActiveTechnicians,
@@ -50,10 +62,11 @@ import {
   UpdateTechnician,
 } from "@/services/Technicians/technicianServices"
 import { GetUsers } from "@/services/Users/userServices"
+//#endregion
+
+//#region types & constants
 
 type TechnicianFilter = "all" | "active"
-
-const skeletonRows = [0, 1, 2]
 
 type TechnicianFormValues = {
   fullName: string
@@ -67,74 +80,189 @@ const emptyForm: TechnicianFormValues = {
   userId: "",
 }
 
-function getErrorMessage(error: unknown, fallback: string) {
-  return error instanceof Error && error.message ? error.message : fallback
+const filterOptions: { value: TechnicianFilter; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "active", label: "Active only" },
+]
+
+//#endregion
+
+//#region helpers
+
+function toFormValues(technician: Technician): TechnicianFormValues {
+  return {
+    fullName: technician.fullName,
+    phoneNumber: technician.phoneNumber ?? "",
+    userId: technician.userId ?? "",
+  }
 }
 
-function TechnicianStatusBadge({ isActive }: { isActive: boolean }) {
-  return (
-    <span
-      className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium ${
-        isActive
-          ? "bg-green-500/10 text-green-600"
-          : "bg-muted text-muted-foreground"
-      }`}
-    >
-      {isActive ? "Active" : "Inactive"}
-    </span>
-  )
-}
+//#endregion
 
-function TechnicianDetailItem({
-  label,
-  children,
-  breakAll = false,
+//#region detail panel
+
+function TechnicianPanel({
+  technician,
+  linkedUser,
+  isLoading,
+  error,
+  activating,
+  onEdit,
+  onAccount,
+  onDeactivate,
+  onActivate,
 }: {
-  label: string
-  children: ReactNode
-  breakAll?: boolean
+  technician: Technician | null
+  linkedUser: User | undefined
+  isLoading: boolean
+  error: string | null
+  activating: boolean
+  onEdit: (technician: Technician) => void
+  onAccount: (technician: Technician) => void
+  onDeactivate: (technician: Technician) => void
+  onActivate: (technician: Technician) => void
 }) {
+  if (!technician) {
+    return (
+      <DetailMessage destructive>
+        {error ?? "Technician not found."}
+      </DetailMessage>
+    )
+  }
+
   return (
-    <div className="flex flex-col gap-1">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className={breakAll ? "break-all" : "wrap-break-word"}>{children}</dd>
-    </div>
+    <DetailPanel>
+      <DetailIdentity
+        leading={
+          <InitialsAvatar
+            name={technician.fullName}
+            icon={Wrench}
+            size="lg"
+            muted={!technician.isActive}
+          />
+        }
+        title={technician.fullName}
+        badge={<ActiveStatusBadge active={technician.isActive} />}
+      />
+
+      <DetailInfoList>
+        <DetailInfoRow icon={<UserRound />} label="Phone">
+          {technician.phoneNumber ? (
+            <bdi dir="ltr" className="text-start">
+              {technician.phoneNumber}
+            </bdi>
+          ) : (
+            <span className="text-muted-foreground">—</span>
+          )}
+        </DetailInfoRow>
+
+        <DetailInfoRow icon={<Link2 />} label="Linked account">
+          {technician.userId ? (
+            <div className="flex flex-col gap-0.5">
+              <span>{linkedUser?.displayName ?? "Linked account"}</span>
+              <bdi className="text-xs text-muted-foreground">
+                {linkedUser?.username ?? technician.userId}
+              </bdi>
+            </div>
+          ) : (
+            <span className="text-muted-foreground">Not linked</span>
+          )}
+        </DetailInfoRow>
+
+        <DetailInfoRow label="Status">
+          <ActiveStatusBadge active={technician.isActive} />
+        </DetailInfoRow>
+
+        <DetailInfoRow label="ID">
+          <bdi className="text-xs break-all text-muted-foreground">
+            {technician.id}
+          </bdi>
+        </DetailInfoRow>
+      </DetailInfoList>
+
+      {error && (
+        <p role="alert" className="px-5 pt-3 text-xs text-destructive">
+          {error}
+        </p>
+      )}
+
+      <DetailFooter meta={<bdi>{technician.id}</bdi>}>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={isLoading}
+          onClick={() => onEdit(technician)}
+        >
+          <Pencil />
+          Edit
+        </Button>
+
+        <Button
+          type="button"
+          size="icon-sm"
+          variant="outline"
+          aria-label="Account link"
+          title="Account link"
+          onClick={() => onAccount(technician)}
+        >
+          {technician.userId ? <Link2Off /> : <Link2 />}
+        </Button>
+
+        {technician.isActive ? (
+          <Button
+            type="button"
+            size="icon-sm"
+            variant="ghost"
+            className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+            aria-label="Deactivate technician"
+            title="Deactivate"
+            onClick={() => onDeactivate(technician)}
+          >
+            <Power />
+          </Button>
+        ) : (
+          <Button
+            type="button"
+            size="icon-sm"
+            variant="ghost"
+            aria-label="Activate technician"
+            title="Activate"
+            disabled={activating}
+            onClick={() => onActivate(technician)}
+          >
+            {activating ? <Loader2 className="animate-spin" /> : <Power />}
+          </Button>
+        )}
+      </DetailFooter>
+    </DetailPanel>
   )
 }
+
+//#endregion
 
 function TechniciansPage() {
-  const [technicians, setTechnicians] = useState<Technician[]>([])
+  //#region state
+
   const [filter, setFilter] = useState<TechnicianFilter>("all")
-  const [isLoading, setIsLoading] = useState(true)
-  const [loadError, setLoadError] = useState<string | null>(null)
+  const [searchInput, setSearchInput] = useState("")
   const [actionError, setActionError] = useState<string | null>(null)
 
-  const [users, setUsers] = useState<User[]>([])
-  const [usersError, setUsersError] = useState<string | null>(null)
-  const [usersReloadToken, setUsersReloadToken] = useState(0)
-
-  const [createIsOpen, setCreateIsOpen] = useState(false)
+  // Create / edit
+  const [formIsOpen, setFormIsOpen] = useState(false)
+  const [editingId, setEditingId] = useState<string | null>(null)
   const [formValues, setFormValues] = useState<TechnicianFormValues>(emptyForm)
   const [formError, setFormError] = useState<string | null>(null)
-  const [isCreating, setIsCreating] = useState(false)
+  const [isSaving, setIsSaving] = useState(false)
 
-  const [renamingId, setRenamingId] = useState<string | null>(null)
-  const [renameValue, setRenameValue] = useState("")
-  const [renameError, setRenameError] = useState<string | null>(null)
-  const [isRenaming, setIsRenaming] = useState(false)
-
-  const [editingPhoneId, setEditingPhoneId] = useState<string | null>(null)
-  const [phoneValue, setPhoneValue] = useState("")
-  const [phoneError, setPhoneError] = useState<string | null>(null)
-  const [isSavingPhone, setIsSavingPhone] = useState(false)
-
+  // Deactivate / activate
   const [technicianToDeactivate, setTechnicianToDeactivate] =
     useState<Technician | null>(null)
   const [deactivateError, setDeactivateError] = useState<string | null>(null)
   const [isDeactivating, setIsDeactivating] = useState(false)
-
   const [activatingId, setActivatingId] = useState<string | null>(null)
 
+  // Account link
   const [accountTechnician, setAccountTechnician] = useState<Technician | null>(
     null
   )
@@ -142,152 +270,82 @@ function TechniciansPage() {
   const [accountError, setAccountError] = useState<string | null>(null)
   const [isSavingAccount, setIsSavingAccount] = useState(false)
 
-  const [detailsId, setDetailsId] = useState<string | null>(null)
-  const [details, setDetails] = useState<Technician | null>(null)
-  const [detailsError, setDetailsError] = useState<string | null>(null)
-  const [detailsIsLoading, setDetailsIsLoading] = useState(false)
+  //#endregion
 
-  const latestRequestId = useRef(0)
-  const [reloadToken, setReloadToken] = useState(0)
+  //#region data
 
-  useEffect(() => {
-    let isCancelled = false
-
-    GetUsers()
-      .then((data) => {
-        if (isCancelled) return
-
-        setUsers(data)
-        setUsersError(null)
-      })
-      .catch((error) => {
-        if (isCancelled) return
-
-        setUsers([])
-        setUsersError(
-          getErrorMessage(
-            error,
-            "Failed to load system accounts for linking. Please retry."
-          )
-        )
-      })
-
-    return () => {
-      isCancelled = true
+  const techniciansQuery = useAsyncData(
+    () => (filter === "active" ? GetActiveTechnicians() : GetTechnicians()),
+    [filter],
+    {
+      initialData: [] as Technician[],
+      errorMessage: "Failed to load technicians. Please try again.",
+      resetOnError: true,
     }
-  }, [usersReloadToken])
+  )
 
-  useEffect(() => {
-    const requestId = ++latestRequestId.current
-    const request =
-      filter === "active" ? GetActiveTechnicians() : GetTechnicians()
+  const usersQuery = useAsyncData(GetUsers, [], {
+    initialData: [] as User[],
+    errorMessage: "Failed to load system accounts for linking. Please retry.",
+    resetOnError: true,
+  })
 
-    request
-      .then((data) => {
-        if (requestId !== latestRequestId.current) return
+  const details = useRecordDetails<Technician>(GetTechnicianById, {
+    notFoundMessage: "Technician not found.",
+    errorMessage: "Failed to load the technician details.",
+  })
 
-        setTechnicians(data)
-        setLoadError(null)
-      })
-      .catch((error) => {
-        if (requestId !== latestRequestId.current) return
+  const technicians = techniciansQuery.data
+  const users = usersQuery.data
 
-        setTechnicians([])
-        setLoadError(
-          getErrorMessage(
-            error,
-            "Failed to load technicians. Please try again."
-          )
-        )
-      })
-      .finally(() => {
-        if (requestId === latestRequestId.current) {
-          setIsLoading(false)
-        }
-      })
-  }, [filter, reloadToken])
+  const visibleTechnicians = useMemo(() => {
+    const term = searchInput.trim().toLowerCase()
 
-  useEffect(() => {
-    if (!detailsId) return
+    if (!term) return technicians
 
-    let isCancelled = false
+    return technicians.filter((technician) => {
+      const linkedUser = users.find((user) => user.id === technician.userId)
 
-    const loadTechnician = async () => {
-      try {
-        const data = await GetTechnicianById(detailsId)
+      return [
+        technician.fullName,
+        technician.phoneNumber,
+        linkedUser?.displayName,
+        linkedUser?.username,
+      ].some((value) => value?.toLowerCase().includes(term))
+    })
+  }, [technicians, users, searchInput])
 
-        if (isCancelled) return
+  const selectedTechnician = useMemo(() => {
+    if (!details.selectedId) return null
 
-        if (data) {
-          setDetails(data)
-        } else {
-          setDetailsError("Technician not found.")
-        }
-      } catch (error) {
-        if (isCancelled) return
+    return (
+      (details.record?.id === details.selectedId ? details.record : null) ??
+      technicians.find((technician) => technician.id === details.selectedId) ??
+      null
+    )
+  }, [details.selectedId, details.record, technicians])
 
-        setDetailsError(
-          getErrorMessage(error, "Failed to load the technician details.")
-        )
-      } finally {
-        if (!isCancelled) {
-          setDetailsIsLoading(false)
-        }
-      }
-    }
+  const linkedUserFor = (userId: string | null | undefined) =>
+    userId ? users.find((user) => user.id === userId) : undefined
 
-    void loadTechnician()
+  //#endregion
 
-    return () => {
-      isCancelled = true
-    }
-  }, [detailsId])
-
-  const changeFilter = (nextFilter: TechnicianFilter) => {
-    if (nextFilter === filter) return
-
-    setIsLoading(true)
-    setLoadError(null)
-    setActionError(null)
-    setRenamingId(null)
-    setRenameValue("")
-    setRenameError(null)
-    setEditingPhoneId(null)
-    setPhoneValue("")
-    setPhoneError(null)
-    setFilter(nextFilter)
-  }
-
-  const retryLoadTechnicians = () => {
-    setIsLoading(true)
-    setLoadError(null)
-    setReloadToken((token) => token + 1)
-  }
-
-  const retryLoadUsers = () => {
-    setUsersError(null)
-    setUsersReloadToken((token) => token + 1)
-  }
-
-  const openDetails = (id: string) => {
-    setDetails(null)
-    setDetailsError(null)
-    setDetailsIsLoading(true)
-    setDetailsId(id)
-  }
-
-  const closeDetails = () => {
-    setDetailsId(null)
-    setDetails(null)
-    setDetailsError(null)
-    setDetailsIsLoading(false)
-  }
+  //#region create / edit handlers
 
   const openCreateDialog = () => {
+    setEditingId(null)
     setFormValues({ ...emptyForm })
     setFormError(null)
     setActionError(null)
-    setCreateIsOpen(true)
+    setFormIsOpen(true)
+  }
+
+  const openEditDialog = (technician: Technician) => {
+    setEditingId(technician.id)
+    setFormValues(toFormValues(technician))
+    setFormError(null)
+    setActionError(null)
+    setFormIsOpen(true)
   }
 
   const updateFormValue = (
@@ -297,10 +355,10 @@ function TechniciansPage() {
     setFormValues((current) => ({ ...current, [field]: value }))
   }
 
-  const handleCreateTechnician = async (event: FormEvent<HTMLFormElement>) => {
+  const handleSaveTechnician = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
 
-    if (isCreating) return
+    if (isSaving) return
 
     const fullName = formValues.fullName.trim()
 
@@ -309,162 +367,66 @@ function TechniciansPage() {
       return
     }
 
-    const input: TechnicianInput = {
-      fullName,
-      phoneNumber: formValues.phoneNumber.trim() || null,
-      userId: formValues.userId || null,
-    }
-
-    setIsCreating(true)
+    setIsSaving(true)
     setFormError(null)
 
     try {
-      const createdTechnician = await CreateTechnician(input)
+      if (editingId) {
+        await UpdateTechnician(editingId, {
+          fullName,
+          phoneNumber: formValues.phoneNumber.trim() || null,
+        })
 
-      if (filter === "all" || createdTechnician.isActive) {
-        setTechnicians((current) => [...current, createdTechnician])
+        const next = {
+          fullName,
+          phoneNumber: formValues.phoneNumber.trim() || null,
+        }
+
+        techniciansQuery.setData((current) =>
+          current.map((technician) =>
+            technician.id === editingId
+              ? { ...technician, ...next }
+              : technician
+          )
+        )
+
+        details.setRecord((current) =>
+          current && current.id === editingId
+            ? { ...current, ...next }
+            : current
+        )
+      } else {
+        await CreateTechnician({
+          fullName,
+          phoneNumber: formValues.phoneNumber.trim() || null,
+          userId: formValues.userId || null,
+        })
+
+        techniciansQuery.reload()
       }
 
-      setCreateIsOpen(false)
+      setFormIsOpen(false)
     } catch (error) {
       setFormError(
         getErrorMessage(
           error,
-          "Failed to create the technician. Please try again."
+          editingId
+            ? "Failed to update the technician. Please try again."
+            : "Failed to create the technician. Please try again."
         )
       )
     } finally {
-      setIsCreating(false)
+      setIsSaving(false)
     }
   }
 
-  const startRename = (technician: Technician) => {
-    setRenamingId(technician.id)
-    setRenameValue(technician.fullName)
-    setRenameError(null)
-    setActionError(null)
-    setEditingPhoneId(null)
-    setPhoneValue("")
-    setPhoneError(null)
-  }
+  //#endregion
 
-  const cancelRename = () => {
-    setRenamingId(null)
-    setRenameValue("")
-    setRenameError(null)
-  }
+  //#region activate / deactivate handlers
 
-  const handleRename = async (
-    event: FormEvent<HTMLFormElement>,
-    technician: Technician
-  ) => {
-    event.preventDefault()
-
-    if (isRenaming) return
-
-    const fullName = renameValue.trim()
-
-    if (!fullName) {
-      setRenameError("Please enter the technician's full name.")
-      return
-    }
-
-    if (fullName === technician.fullName) {
-      cancelRename()
-      return
-    }
-
-    setIsRenaming(true)
-    setRenameError(null)
-
-    try {
-      // The update endpoint takes both fields, so keep the current phone.
-      await UpdateTechnician(technician.id, {
-        fullName,
-        phoneNumber: technician.phoneNumber,
-      })
-
-      setTechnicians((current) =>
-        current.map((item) =>
-          item.id === technician.id ? { ...item, fullName } : item
-        )
-      )
-
-      setRenamingId(null)
-      setRenameValue("")
-    } catch (error) {
-      setRenameError(
-        getErrorMessage(
-          error,
-          "Failed to rename the technician. Please try again."
-        )
-      )
-    } finally {
-      setIsRenaming(false)
-    }
-  }
-
-  const startPhoneEdit = (technician: Technician) => {
-    setEditingPhoneId(technician.id)
-    setPhoneValue(technician.phoneNumber ?? "")
-    setPhoneError(null)
-    setActionError(null)
-    setRenamingId(null)
-    setRenameValue("")
-    setRenameError(null)
-  }
-
-  const cancelPhoneEdit = () => {
-    setEditingPhoneId(null)
-    setPhoneValue("")
-    setPhoneError(null)
-  }
-
-  const handleSavePhone = async (
-    event: FormEvent<HTMLFormElement>,
-    technician: Technician
-  ) => {
-    event.preventDefault()
-
-    if (isSavingPhone) return
-
-    const phoneNumber = phoneValue.trim()
-
-    if (phoneNumber === (technician.phoneNumber ?? "")) {
-      cancelPhoneEdit()
-      return
-    }
-
-    setIsSavingPhone(true)
-    setPhoneError(null)
-
-    try {
-      // The update endpoint takes both fields, so keep the current name.
-      await UpdateTechnician(technician.id, {
-        fullName: technician.fullName,
-        phoneNumber: phoneNumber || null,
-      })
-
-      setTechnicians((current) =>
-        current.map((item) =>
-          item.id === technician.id
-            ? { ...item, phoneNumber: phoneNumber || null }
-            : item
-        )
-      )
-
-      setEditingPhoneId(null)
-      setPhoneValue("")
-    } catch (error) {
-      setPhoneError(
-        getErrorMessage(
-          error,
-          "Failed to update the phone number. Please try again."
-        )
-      )
-    } finally {
-      setIsSavingPhone(false)
-    }
+  const askToDeactivate = (technician: Technician) => {
+    setDeactivateError(null)
+    setTechnicianToDeactivate(technician)
   }
 
   const handleDeactivate = async () => {
@@ -478,12 +440,18 @@ function TechniciansPage() {
     try {
       await SetTechnicianActive(id, false)
 
-      setTechnicians((current) =>
+      techniciansQuery.setData((current) =>
         filter === "active"
-          ? current.filter((item) => item.id !== id)
-          : current.map((item) =>
-              item.id === id ? { ...item, isActive: false } : item
+          ? current.filter((technician) => technician.id !== id)
+          : current.map((technician) =>
+              technician.id === id
+                ? { ...technician, isActive: false }
+                : technician
             )
+      )
+
+      details.setRecord((current) =>
+        current && current.id === id ? { ...current, isActive: false } : current
       )
 
       setTechnicianToDeactivate(null)
@@ -508,10 +476,16 @@ function TechniciansPage() {
     try {
       await SetTechnicianActive(technician.id, true)
 
-      setTechnicians((current) =>
+      techniciansQuery.setData((current) =>
         current.map((item) =>
           item.id === technician.id ? { ...item, isActive: true } : item
         )
+      )
+
+      details.setRecord((current) =>
+        current && current.id === technician.id
+          ? { ...current, isActive: true }
+          : current
       )
     } catch (error) {
       setActionError(
@@ -524,6 +498,10 @@ function TechniciansPage() {
       setActivatingId(null)
     }
   }
+
+  //#endregion
+
+  //#region account link handlers
 
   const openAccountDialog = (technician: Technician) => {
     setAccountTechnician(technician)
@@ -557,10 +535,18 @@ function TechniciansPage() {
     try {
       await SetTechnicianUserLink(technicianId, nextUserId)
 
-      setTechnicians((current) =>
-        current.map((item) =>
-          item.id === technicianId ? { ...item, userId: nextUserId } : item
+      techniciansQuery.setData((current) =>
+        current.map((technician) =>
+          technician.id === technicianId
+            ? { ...technician, userId: nextUserId }
+            : technician
         )
+      )
+
+      details.setRecord((current) =>
+        current && current.id === technicianId
+          ? { ...current, userId: nextUserId }
+          : current
       )
 
       closeAccountDialog()
@@ -576,794 +562,386 @@ function TechniciansPage() {
     }
   }
 
-  const userOptions = users.map((user) => ({
-    value: user.id,
-    label: `${user.displayName} — ${user.username} (${user.role})`,
-  }))
+  //#endregion
 
-  const createAccountOptions = [
-    { value: null, label: "No linked account" },
-    ...userOptions,
-  ]
+  //#region UI
 
   const accountOptions = [
-    { value: null, label: "No linked account" },
-    ...userOptions,
+    { value: "none", label: "No linked account" },
+    ...users.map((user) => ({
+      value: user.id,
+      label: `${user.displayName} — ${user.username} (${user.role})`,
+    })),
     ...(accountUserId && !users.some((user) => user.id === accountUserId)
       ? [{ value: accountUserId, label: "Current linked account" }]
       : []),
   ]
 
+  const panel = (
+    <TechnicianPanel
+      technician={selectedTechnician}
+      linkedUser={linkedUserFor(selectedTechnician?.userId)}
+      isLoading={details.isLoading}
+      error={details.error}
+      activating={activatingId === selectedTechnician?.id}
+      onEdit={openEditDialog}
+      onAccount={openAccountDialog}
+      onDeactivate={askToDeactivate}
+      onActivate={handleActivate}
+    />
+  )
+
   return (
-    <TooltipProvider delay={300}>
-      <div className="h-full w-full bg-grid p-10">
-        {/* Header */}
-        <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <h1 className="text-xl font-semibold tracking-tight">
-              Technicians
-            </h1>
-
-            <p className="mt-1 text-sm text-muted-foreground">
-              Manage your repair technicians and their system accounts.
-            </p>
-          </div>
-
+    <PageContainer>
+      <PageHeader
+        title="Technicians"
+        description="Manage your repair technicians and their system accounts."
+        actions={
           <Button
             type="button"
             className="h-9 px-3.5"
             onClick={openCreateDialog}
           >
             <Plus className="size-4" />
-            Add Technician
+            Add technician
           </Button>
-        </div>
+        }
+      />
 
-        {/* Technicians Table */}
-        <section className="overflow-hidden rounded-xl border border-border bg-card">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-4 sm:px-5">
-            <div>
-              <h2 className="text-sm font-semibold">Technicians</h2>
-
-              <p className="mt-1 text-xs text-muted-foreground">
-                View and manage all your repair technicians.
-              </p>
-            </div>
-
-            <div className="flex items-center gap-3">
-              <div className="flex items-center gap-1 rounded-lg bg-muted p-1">
-                <Button
-                  type="button"
-                  size="xs"
-                  variant={filter === "all" ? "secondary" : "ghost"}
-                  aria-pressed={filter === "all"}
-                  onClick={() => changeFilter("all")}
-                >
-                  All
-                </Button>
-
-                <Button
-                  type="button"
-                  size="xs"
-                  variant={filter === "active" ? "secondary" : "ghost"}
-                  aria-pressed={filter === "active"}
-                  onClick={() => changeFilter("active")}
-                >
-                  Active
-                </Button>
-              </div>
-
-              <span className="text-xs text-muted-foreground">
-                {isLoading ? "Loading…" : `${technicians.length} Technicians`}
-              </span>
-            </div>
-          </div>
-
-          {actionError && (
-            <div
-              role="alert"
-              className="border-b border-border bg-destructive/10 px-4 py-2.5 text-xs text-destructive sm:px-5"
-            >
-              {actionError}
-            </div>
-          )}
-
-          {usersError && (
-            <div
-              role="alert"
-              className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-destructive/10 px-4 py-2.5 text-xs text-destructive sm:px-5"
-            >
-              <span>{usersError}</span>
-
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={retryLoadUsers}
-              >
-                <RefreshCw />
-                Retry accounts
-              </Button>
-            </div>
-          )}
-
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-245 border-collapse text-start">
-              <thead>
-                <tr className="bg-muted/40 text-xs font-medium text-muted-foreground">
-                  <th className="px-4 py-3 text-start">Name</th>
-                  <th className="px-4 py-3 text-start">Phone</th>
-                  <th className="px-4 py-3 text-start">Linked account</th>
-                  <th className="px-4 py-3 text-start">Status</th>
-                  <th className="px-5 py-3 text-end">Actions</th>
-                </tr>
-              </thead>
-
-              <tbody>
-                {isLoading &&
-                  skeletonRows.map((row) => (
-                    <tr
-                      key={`skeleton-${row}`}
-                      className="border-t border-border/70"
+      <MasterDetail
+        hasSelection={details.selectedId !== null}
+        onCloseDetail={details.close}
+        title="Technician details"
+        description="Full information for this technician."
+        detail={panel}
+        placeholder={
+          <DetailPlaceholder icon={UserCog}>
+            Select a technician to see their details and account link.
+          </DetailPlaceholder>
+        }
+      >
+        <DataList
+          ariaLabel="Technicians"
+          items={visibleTechnicians}
+          getKey={(technician) => technician.id}
+          selectedKey={details.selectedId}
+          isLoading={techniciansQuery.isLoading}
+          showSkeleton={techniciansQuery.showSkeleton}
+          isRefreshing={techniciansQuery.isRefreshing}
+          error={techniciansQuery.error}
+          onRetry={techniciansQuery.retry}
+          skeletonRows={3}
+          banner={
+            <>
+              {usersQuery.error && (
+                <InlineAlert
+                  action={
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={usersQuery.retry}
                     >
-                      <td className="px-5 py-3.5">
-                        <Skeleton className="h-4 w-44" />
-                      </td>
-                      <td className="px-4 py-3.5">
-                        <Skeleton className="h-4 w-28" />
-                      </td>
-                      <td className="px-4 py-3.5">
-                        <Skeleton className="h-4 w-24" />
-                      </td>
-                      <td className="px-4 py-3.5">
-                        <Skeleton className="h-4 w-32" />
-                      </td>
-                      <td className="px-4 py-3.5">
-                        <Skeleton className="h-5 w-16 rounded-full" />
-                      </td>
-                      <td className="px-5 py-3.5">
-                        <Skeleton className="ms-auto h-5 w-20" />
-                      </td>
-                    </tr>
-                  ))}
+                      <RefreshCw />
+                      Retry accounts
+                    </Button>
+                  }
+                >
+                  {usersQuery.error}
+                </InlineAlert>
+              )}
 
-                {!isLoading &&
-                  technicians.map((technician) => {
-                    const linkedUser = users.find(
-                      (user) => user.id === technician.userId
-                    )
+              {actionError && <InlineAlert>{actionError}</InlineAlert>}
+            </>
+          }
+          toolbar={
+            <ListToolbar
+              search={{
+                value: searchInput,
+                onChange: setSearchInput,
+                onClear: searchInput ? () => setSearchInput("") : undefined,
+                placeholder: "Search technicians or accounts",
+                ariaLabel: "Search technicians",
+              }}
+              summary={
+                techniciansQuery.isLoading
+                  ? "Loading…"
+                  : `${visibleTechnicians.length} ${
+                      visibleTechnicians.length === 1
+                        ? "technician"
+                        : "technicians"
+                    }`
+              }
+            >
+              <FilterTabs
+                options={filterOptions}
+                value={filter}
+                onChange={setFilter}
+                ariaLabel="Filter technicians by status"
+              />
+            </ListToolbar>
+          }
+          empty={{
+            icon: UserCog,
+            title: searchInput.trim()
+              ? "No technicians match your search."
+              : filter === "active"
+                ? "No active technicians."
+                : "No technicians yet. Add your first one.",
+            action:
+              !searchInput.trim() && filter !== "active" ? (
+                <Button type="button" size="sm" onClick={openCreateDialog}>
+                  <Plus />
+                  Add technician
+                </Button>
+              ) : undefined,
+          }}
+          renderRow={(technician, { selected }) => {
+            const linkedUser = linkedUserFor(technician.userId)
 
-                    return (
-                      <tr
-                        key={technician.id}
-                        className="border-t border-border/70 text-sm transition-colors hover:bg-muted/30"
-                      >
-                        <td className="px-4 py-3.5">
-                          {renamingId === technician.id ? (
-                            <form
-                              onSubmit={(event) =>
-                                handleRename(event, technician)
-                              }
-                              className="flex flex-col gap-1.5"
-                            >
-                              <div className="flex items-center gap-1">
-                                <Input
-                                  autoFocus
-                                  value={renameValue}
-                                  onChange={(event) =>
-                                    setRenameValue(event.target.value)
-                                  }
-                                  onKeyDown={(event) => {
-                                    if (event.key === "Escape") {
-                                      cancelRename()
-                                    }
-                                  }}
-                                  disabled={isRenaming}
-                                  aria-label="Technician name"
-                                  aria-invalid={renameError ? true : undefined}
-                                  className="h-8 max-w-56"
-                                />
+            return (
+              <DataRow
+                selected={selected}
+                onSelect={() => details.open(technician.id)}
+                leading={
+                  <InitialsAvatar
+                    name={technician.fullName}
+                    icon={Wrench}
+                    muted={!technician.isActive}
+                  />
+                }
+                title={technician.fullName}
+                muted={!technician.isActive}
+                description={
+                  <>
+                    {technician.phoneNumber ? (
+                      <bdi dir="ltr">{technician.phoneNumber}</bdi>
+                    ) : (
+                      <span>No phone</span>
+                    )}
 
-                                <Tooltip>
-                                  <TooltipTrigger
-                                    render={
-                                      <Button
-                                        type="submit"
-                                        size="icon-xs"
-                                        variant="ghost"
-                                        disabled={isRenaming}
-                                        aria-label="Save name"
-                                      />
-                                    }
-                                  >
-                                    {isRenaming ? (
-                                      <Loader2 className="animate-spin" />
-                                    ) : (
-                                      <Check />
-                                    )}
-                                  </TooltipTrigger>
-                                  <TooltipContent>Save</TooltipContent>
-                                </Tooltip>
-
-                                <Tooltip>
-                                  <TooltipTrigger
-                                    render={
-                                      <Button
-                                        type="button"
-                                        size="icon-xs"
-                                        variant="ghost"
-                                        onClick={cancelRename}
-                                        disabled={isRenaming}
-                                        aria-label="Cancel rename"
-                                      />
-                                    }
-                                  >
-                                    <X />
-                                  </TooltipTrigger>
-                                  <TooltipContent>Cancel</TooltipContent>
-                                </Tooltip>
-                              </div>
-
-                              <FieldError>{renameError}</FieldError>
-                            </form>
-                          ) : (
-                            <div className="flex items-center gap-1.5">
-                              <Button
-                                type="button"
-                                variant="link"
-                                size="xs"
-                                className="h-auto p-0 text-xs font-normal hover:text-foreground"
-                                onClick={() => openDetails(technician.id)}
-                              >
-                                <span className="font-medium">
-                                  {technician.fullName}
-                                </span>
-                              </Button>
-                              <Tooltip>
-                                <TooltipTrigger
-                                  render={
-                                    <Button
-                                      type="button"
-                                      size="icon-xs"
-                                      variant="ghost"
-                                      className="text-muted-foreground"
-                                      aria-label={`Rename ${technician.fullName}`}
-                                      onClick={() => startRename(technician)}
-                                    />
-                                  }
-                                >
-                                  <Pencil />
-                                </TooltipTrigger>
-                                <TooltipContent>Rename</TooltipContent>
-                              </Tooltip>
-                            </div>
-                          )}
-                        </td>
-
-                        <td className="px-4 py-3.5">
-                          {editingPhoneId === technician.id ? (
-                            <form
-                              onSubmit={(event) =>
-                                handleSavePhone(event, technician)
-                              }
-                              className="flex flex-col gap-1.5"
-                            >
-                              <div className="flex items-center gap-1">
-                                <Input
-                                  autoFocus
-                                  type="tel"
-                                  inputMode="tel"
-                                  dir="ltr"
-                                  value={phoneValue}
-                                  onChange={(event) =>
-                                    setPhoneValue(event.target.value)
-                                  }
-                                  onKeyDown={(event) => {
-                                    if (event.key === "Escape") {
-                                      cancelPhoneEdit()
-                                    }
-                                  }}
-                                  disabled={isSavingPhone}
-                                  placeholder="Optional"
-                                  aria-label="Technician phone number"
-                                  aria-invalid={phoneError ? true : undefined}
-                                  className="h-8 max-w-44 text-start"
-                                />
-
-                                <Tooltip>
-                                  <TooltipTrigger
-                                    render={
-                                      <Button
-                                        type="submit"
-                                        size="icon-xs"
-                                        variant="ghost"
-                                        disabled={isSavingPhone}
-                                        aria-label="Save phone number"
-                                      />
-                                    }
-                                  >
-                                    {isSavingPhone ? (
-                                      <Loader2 className="animate-spin" />
-                                    ) : (
-                                      <Check />
-                                    )}
-                                  </TooltipTrigger>
-                                  <TooltipContent>Save</TooltipContent>
-                                </Tooltip>
-
-                                <Tooltip>
-                                  <TooltipTrigger
-                                    render={
-                                      <Button
-                                        type="button"
-                                        size="icon-xs"
-                                        variant="ghost"
-                                        onClick={cancelPhoneEdit}
-                                        disabled={isSavingPhone}
-                                        aria-label="Cancel phone edit"
-                                      />
-                                    }
-                                  >
-                                    <X />
-                                  </TooltipTrigger>
-                                  <TooltipContent>Cancel</TooltipContent>
-                                </Tooltip>
-                              </div>
-
-                              <FieldError>{phoneError}</FieldError>
-                            </form>
-                          ) : (
-                            <div className="flex items-center gap-1.5">
-                              {technician.phoneNumber ? (
-                                <bdi dir="ltr" className="text-start">
-                                  {technician.phoneNumber}
-                                </bdi>
-                              ) : (
-                                <span className="text-muted-foreground">—</span>
-                              )}
-
-                              <Tooltip>
-                                <TooltipTrigger
-                                  render={
-                                    <Button
-                                      type="button"
-                                      size="icon-xs"
-                                      variant="ghost"
-                                      className="text-muted-foreground"
-                                      aria-label={`Edit phone number for ${technician.fullName}`}
-                                      onClick={() => startPhoneEdit(technician)}
-                                    />
-                                  }
-                                >
-                                  <Pencil />
-                                </TooltipTrigger>
-                                <TooltipContent>Edit phone</TooltipContent>
-                              </Tooltip>
-                            </div>
-                          )}
-                        </td>
-
-                        <td className="px-4 py-3.5">
-                          {technician.userId ? (
-                            <div className="flex flex-col gap-0.5">
-                              <span className="font-medium">
-                                {linkedUser?.displayName ?? "Linked account"}
-                              </span>
-
-                              <bdi className="text-xs text-muted-foreground">
-                                {linkedUser?.username ?? technician.userId}
-                              </bdi>
-                            </div>
-                          ) : (
-                            <span className="text-muted-foreground">
-                              Not linked
-                            </span>
-                          )}
-                        </td>
-
-                        <td className="px-4 py-3.5">
-                          <TechnicianStatusBadge
-                            isActive={technician.isActive}
-                          />
-                        </td>
-
-                        <td className="px-5 py-3.5 text-end">
-                          <div className="flex items-center justify-end gap-2">
-                            <Button
-                              type="button"
-                              size="xs"
-                              variant="ghost"
-                              onClick={() => openAccountDialog(technician)}
-                            >
-                              {technician.userId ? <Link2Off /> : <Link2 />}
-                              Account
-                            </Button>
-
-                            {technician.isActive ? (
-                              <Button
-                                type="button"
-                                size="xs"
-                                variant="ghost"
-                                className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                                onClick={() => {
-                                  setDeactivateError(null)
-                                  setTechnicianToDeactivate(technician)
-                                }}
-                              >
-                                <Trash2 />
-                                Delete
-                              </Button>
-                            ) : (
-                              <Button
-                                type="button"
-                                size="xs"
-                                variant="ghost"
-                                disabled={activatingId === technician.id}
-                                onClick={() => handleActivate(technician)}
-                              >
-                                {activatingId === technician.id ? (
-                                  <Loader2 className="animate-spin" />
-                                ) : (
-                                  <Power />
-                                )}
-                                Activate
-                              </Button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    )
-                  })}
-
-                {!isLoading && technicians.length === 0 && (
-                  <tr>
-                    <td
-                      colSpan={6}
-                      className="px-5 py-10 text-center text-sm text-muted-foreground"
+                    <span className="hidden truncate sm:inline">
+                      {linkedUser
+                        ? linkedUser.displayName
+                        : technician.userId
+                          ? "Linked account"
+                          : "Not linked"}
+                    </span>
+                  </>
+                }
+                trailing={
+                  <StatusBadge tone={technician.isActive ? "success" : "muted"}>
+                    {technician.isActive ? "Active" : "Inactive"}
+                  </StatusBadge>
+                }
+                actionsReveal={technician.isActive}
+                actions={
+                  technician.isActive ? (
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant="ghost"
+                      className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                      aria-label={`Deactivate ${technician.fullName}`}
+                      title="Deactivate"
+                      onClick={() => askToDeactivate(technician)}
                     >
-                      {loadError ? (
-                        <div className="flex flex-col items-center gap-3">
-                          <span className="text-destructive">{loadError}</span>
-
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={retryLoadTechnicians}
-                          >
-                            <RefreshCw />
-                            Try again
-                          </Button>
-                        </div>
-                      ) : filter === "active" ? (
-                        "No active technicians found."
-                      ) : (
-                        "No technicians found."
-                      )}
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </section>
-
-        {/* Create technician */}
-        <Dialog
-          open={createIsOpen}
-          onOpenChange={(open) => {
-            setCreateIsOpen(open)
-
-            if (!open) {
-              setFormError(null)
-            }
-          }}
-        >
-          <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-lg">
-            <form onSubmit={handleCreateTechnician} className="space-y-4">
-              <DialogHeader>
-                <DialogTitle>Add Technician</DialogTitle>
-                <DialogDescription>
-                  Add a new technician and optionally link a system account.
-                </DialogDescription>
-              </DialogHeader>
-
-              <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                <Field className="sm:col-span-2">
-                  <FieldLabel htmlFor="technician-full-name">
-                    Full name
-                  </FieldLabel>
-                  <Input
-                    id="technician-full-name"
-                    value={formValues.fullName}
-                    onChange={(event) =>
-                      updateFormValue("fullName", event.target.value)
-                    }
-                    placeholder="Technician full name"
-                    autoComplete="name"
-                    disabled={isCreating}
-                    aria-invalid={formError ? true : undefined}
-                  />
-                </Field>
-
-                <Field className="sm:col-span-2">
-                  <FieldLabel htmlFor="technician-phone">
-                    Phone number
-                  </FieldLabel>
-                  <Input
-                    id="technician-phone"
-                    type="tel"
-                    inputMode="tel"
-                    dir="ltr"
-                    value={formValues.phoneNumber}
-                    onChange={(event) =>
-                      updateFormValue("phoneNumber", event.target.value)
-                    }
-                    placeholder="Optional"
-                    autoComplete="tel"
-                    disabled={isCreating}
-                    className="text-start"
-                  />
-                </Field>
-
-                <Field className="sm:col-span-2">
-                  <FieldLabel htmlFor="technician-account">
-                    System account
-                  </FieldLabel>
-                  <Select
-                    items={createAccountOptions}
-                    value={formValues.userId || null}
-                    onValueChange={(value) =>
-                      updateFormValue("userId", value ?? "")
-                    }
-                    disabled={isCreating}
-                  >
-                    <SelectTrigger id="technician-account">
-                      <SelectValue placeholder="No linked account" />
-                    </SelectTrigger>
-
-                    <SelectContent>
-                      <SelectItem value={null}>No linked account</SelectItem>
-
-                      {users.map((user) => (
-                        <SelectItem key={user.id} value={user.id}>
-                          {user.displayName} — {user.username} ({user.role})
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </Field>
-              </div>
-
-              <FieldError>{formError}</FieldError>
-
-              <div className="mt-6 flex justify-end gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={isCreating}
-                  onClick={() => setCreateIsOpen(false)}
-                >
-                  Cancel
-                </Button>
-
-                <Button type="submit" disabled={isCreating}>
-                  {isCreating && <Loader2 className="animate-spin" />}
-                  Create Technician
-                </Button>
-              </div>
-            </form>
-          </DialogContent>
-        </Dialog>
-
-        {/* Delete (deactivate) warning */}
-        <Dialog
-          open={technicianToDeactivate !== null}
-          onOpenChange={(open) => {
-            if (!open && !isDeactivating) {
-              setTechnicianToDeactivate(null)
-              setDeactivateError(null)
-            }
-          }}
-        >
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Delete technician</DialogTitle>
-              <DialogDescription className="space-y-2">
-                <span className="block font-medium text-foreground">
-                  هل تريد الحذف؟
-                </span>
-                <span className="block">
-                  Are you sure you want to delete “
-                  {technicianToDeactivate?.fullName}”? Technicians are never
-                  removed permanently — this will deactivate the technician so
-                  they can no longer be assigned to repairs. You can activate
-                  them again later.
-                </span>
-              </DialogDescription>
-            </DialogHeader>
-
-            <FieldError>{deactivateError}</FieldError>
-
-            <div className="mt-2 flex justify-end gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                disabled={isDeactivating}
-                onClick={() => {
-                  setTechnicianToDeactivate(null)
-                  setDeactivateError(null)
-                }}
-              >
-                Cancel
-              </Button>
-
-              <Button
-                type="button"
-                variant="destructive"
-                disabled={isDeactivating}
-                onClick={handleDeactivate}
-              >
-                {isDeactivating && <Loader2 className="animate-spin" />}
-                Yes, delete
-              </Button>
-            </div>
-          </DialogContent>
-        </Dialog>
-
-        {/* Account link */}
-        <Dialog
-          open={accountTechnician !== null}
-          onOpenChange={(open) => {
-            if (!open && !isSavingAccount) {
-              closeAccountDialog()
-            }
-          }}
-        >
-          <DialogContent>
-            <form onSubmit={handleSaveAccount} className="space-y-4">
-              <DialogHeader>
-                <DialogTitle>Account link</DialogTitle>
-                <DialogDescription>
-                  Link “{accountTechnician?.fullName}” to a system account, or
-                  choose “No linked account” to unlink them.
-                </DialogDescription>
-              </DialogHeader>
-
-              <div className="mt-4">
-                <Field>
-                  <FieldLabel htmlFor="technician-account-link">
-                    System account
-                  </FieldLabel>
-                  <Select
-                    items={accountOptions}
-                    value={accountUserId}
-                    onValueChange={(value) => setAccountUserId(value ?? null)}
-                    disabled={isSavingAccount}
-                  >
-                    <SelectTrigger id="technician-account-link">
-                      <SelectValue placeholder="No linked account" />
-                    </SelectTrigger>
-
-                    <SelectContent>
-                      <SelectItem value={null}>No linked account</SelectItem>
-
-                      {users.map((user) => (
-                        <SelectItem key={user.id} value={user.id}>
-                          {user.displayName} — {user.username} ({user.role})
-                        </SelectItem>
-                      ))}
-
-                      {accountUserId &&
-                        !users.some((user) => user.id === accountUserId) && (
-                          <SelectItem value={accountUserId}>
-                            Current linked account
-                          </SelectItem>
-                        )}
-                    </SelectContent>
-                  </Select>
-                </Field>
-              </div>
-
-              <FieldError>{accountError}</FieldError>
-
-              <div className="mt-6 flex justify-end gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={isSavingAccount}
-                  onClick={closeAccountDialog}
-                >
-                  Cancel
-                </Button>
-
-                <Button type="submit" disabled={isSavingAccount}>
-                  {isSavingAccount && <Loader2 className="animate-spin" />}
-                  Save link
-                </Button>
-              </div>
-            </form>
-          </DialogContent>
-        </Dialog>
-
-        {/* Technician details */}
-        <Dialog
-          open={detailsId !== null}
-          onOpenChange={(open) => {
-            if (!open) {
-              closeDetails()
-            }
-          }}
-        >
-          <DialogContent className="sm:max-w-md">
-            <DialogHeader>
-              <DialogTitle>Technician details</DialogTitle>
-              <DialogDescription>
-                Full information for this technician.
-              </DialogDescription>
-            </DialogHeader>
-
-            {detailsIsLoading ? (
-              <div className="space-y-3">
-                <Skeleton className="h-4 w-full" />
-                <Skeleton className="h-4 w-3/4" />
-                <Skeleton className="h-4 w-2/3" />
-              </div>
-            ) : detailsError ? (
-              <p className="text-sm text-destructive">{detailsError}</p>
-            ) : details ? (
-              <dl className="grid gap-3 text-sm">
-                <TechnicianDetailItem label="ID" breakAll>
-                  <bdi>{details.id}</bdi>
-                </TechnicianDetailItem>
-
-                <TechnicianDetailItem label="Full name">
-                  {details.fullName}
-                </TechnicianDetailItem>
-
-                <TechnicianDetailItem label="Phone">
-                  {details.phoneNumber ? (
-                    <bdi dir="ltr">{details.phoneNumber}</bdi>
+                      <Power />
+                    </Button>
                   ) : (
-                    "—"
-                  )}
-                </TechnicianDetailItem>
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant="ghost"
+                      aria-label={`Activate ${technician.fullName}`}
+                      title="Activate"
+                      disabled={activatingId === technician.id}
+                      onClick={() => handleActivate(technician)}
+                    >
+                      {activatingId === technician.id ? (
+                        <Loader2 className="animate-spin" />
+                      ) : (
+                        <Power />
+                      )}
+                    </Button>
+                  )
+                }
+              />
+            )
+          }}
+        />
+      </MasterDetail>
 
-                <TechnicianDetailItem label="Linked account">
-                  {details.userId
-                    ? (() => {
-                        const linkedUser = users.find(
-                          (user) => user.id === details.userId
-                        )
+      <FormDialog
+        open={formIsOpen}
+        onOpenChange={(open) => {
+          setFormIsOpen(open)
+          if (!open) setFormError(null)
+        }}
+        title={editingId ? "Edit technician" : "Add technician"}
+        description={
+          editingId
+            ? "Update this technician's name and phone number."
+            : "Add a new technician and optionally link a system account."
+        }
+        error={formError}
+        isSaving={isSaving}
+        submitLabel={editingId ? "Save changes" : "Create technician"}
+        onSubmit={handleSaveTechnician}
+      >
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field className="sm:col-span-2">
+            <FieldLabel htmlFor="technician-full-name">Full name</FieldLabel>
 
-                        return (
-                          <div className="flex flex-col gap-0.5">
-                            <span>{linkedUser?.displayName ?? "Linked"}</span>
-                            <bdi className="text-xs text-muted-foreground">
-                              {linkedUser?.username ?? details.userId}
-                            </bdi>
-                          </div>
-                        )
-                      })()
-                    : "Not linked"}
-                </TechnicianDetailItem>
+            <Input
+              id="technician-full-name"
+              value={formValues.fullName}
+              onChange={(event) =>
+                updateFormValue("fullName", event.target.value)
+              }
+              placeholder="Technician full name"
+              autoComplete="name"
+              autoFocus
+              disabled={isSaving}
+              aria-invalid={formError ? true : undefined}
+            />
+          </Field>
 
-                <TechnicianDetailItem label="Status">
-                  <TechnicianStatusBadge isActive={details.isActive} />
-                </TechnicianDetailItem>
-              </dl>
-            ) : null}
+          <Field className={editingId ? "sm:col-span-2" : undefined}>
+            <FieldLabel htmlFor="technician-phone">Phone number</FieldLabel>
 
-            <div className="mt-2 flex justify-end">
-              <Button type="button" variant="outline" onClick={closeDetails}>
-                Close
-              </Button>
-            </div>
-          </DialogContent>
-        </Dialog>
-      </div>
-    </TooltipProvider>
+            <Input
+              id="technician-phone"
+              type="tel"
+              inputMode="tel"
+              dir="ltr"
+              value={formValues.phoneNumber}
+              onChange={(event) =>
+                updateFormValue("phoneNumber", event.target.value)
+              }
+              placeholder="Optional"
+              autoComplete="tel"
+              disabled={isSaving}
+              className="text-start"
+            />
+          </Field>
+
+          {!editingId && (
+            <Field>
+              <FieldLabel htmlFor="technician-account">
+                System account
+              </FieldLabel>
+
+              <Select
+                items={[
+                  { value: "none", label: "No linked account" },
+                  ...users.map((user) => ({
+                    value: user.id,
+                    label: `${user.displayName} — ${user.username}`,
+                  })),
+                ]}
+                value={formValues.userId || "none"}
+                onValueChange={(value) =>
+                  updateFormValue(
+                    "userId",
+                    value && value !== "none" ? value : ""
+                  )
+                }
+                disabled={isSaving}
+              >
+                <SelectTrigger id="technician-account">
+                  <SelectValue placeholder="No linked account" />
+                </SelectTrigger>
+
+                <SelectContent>
+                  <SelectItem value="none">No linked account</SelectItem>
+
+                  {users.map((user) => (
+                    <SelectItem key={user.id} value={user.id}>
+                      {user.displayName} — {user.username}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+          )}
+        </div>
+      </FormDialog>
+
+      <FormDialog
+        open={accountTechnician !== null}
+        onOpenChange={(open) => {
+          if (!open) closeAccountDialog()
+        }}
+        title="Account link"
+        description={`Link “${accountTechnician?.fullName ?? ""}” to a system account, or choose “No linked account” to unlink them.`}
+        error={accountError}
+        isSaving={isSavingAccount}
+        submitLabel="Save link"
+        onSubmit={handleSaveAccount}
+      >
+        <Field>
+          <FieldLabel htmlFor="technician-account-link">
+            System account
+          </FieldLabel>
+
+          <Select
+            items={accountOptions}
+            value={accountUserId ?? "none"}
+            onValueChange={(value) =>
+              setAccountUserId(value === "none" ? null : value)
+            }
+            disabled={isSavingAccount}
+          >
+            <SelectTrigger id="technician-account-link">
+              <SelectValue placeholder="No linked account" />
+            </SelectTrigger>
+
+            <SelectContent>
+              <SelectItem value="none">No linked account</SelectItem>
+
+              {users.map((user) => (
+                <SelectItem key={user.id} value={user.id}>
+                  {user.displayName} — {user.username} ({user.role})
+                </SelectItem>
+              ))}
+
+              {accountUserId &&
+                !users.some((user) => user.id === accountUserId) && (
+                  <SelectItem value={accountUserId}>
+                    Current linked account
+                  </SelectItem>
+                )}
+            </SelectContent>
+          </Select>
+        </Field>
+      </FormDialog>
+
+      <ConfirmDialog
+        open={technicianToDeactivate !== null}
+        onOpenChange={(open) => {
+          if (!open && !isDeactivating) {
+            setTechnicianToDeactivate(null)
+            setDeactivateError(null)
+          }
+        }}
+        title="Deactivate technician"
+        description={
+          <>
+            “{technicianToDeactivate?.fullName}” will be deactivated and can no
+            longer be assigned to repairs. Technicians are never removed
+            permanently — you can activate them again later.
+          </>
+        }
+        confirmLabel="Deactivate"
+        onConfirm={handleDeactivate}
+        isConfirming={isDeactivating}
+        error={deactivateError}
+      />
+    </PageContainer>
   )
+
+  //#endregion
 }
 
 export default function Page() {

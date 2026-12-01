@@ -1,26 +1,44 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
-import type { FormEvent, ReactNode } from "react"
+import { useEffect, useMemo, useState } from "react"
+import type { FormEvent } from "react"
 import {
+  Hash,
   Loader2,
   Pencil,
   Plus,
   RefreshCw,
   RotateCcw,
+  Smartphone,
+  Tag,
+  Tags,
   Trash2,
+  UserRound,
 } from "lucide-react"
 
 import AppShell from "@/components/app-shell"
-import { Button } from "@/components/ui/button"
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
-import { Field, FieldError, FieldLabel } from "@/components/ui/field"
+  ConfirmDialog,
+  DataList,
+  DataRow,
+  DetailFooter,
+  DetailIdentity,
+  DetailInfoList,
+  DetailInfoRow,
+  DetailMessage,
+  DetailPanel,
+  DetailPlaceholder,
+  FormDialog,
+  InitialsAvatar,
+  InlineAlert,
+  ListToolbar,
+  MasterDetail,
+  PageContainer,
+  PageHeader,
+  StatusBadge,
+} from "@/components/data-view"
+import { Button } from "@/components/ui/button"
+import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import {
   Select,
@@ -30,9 +48,12 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
-import { GetCustomers } from "@/services/Customers/customerServices"
-import { GetActiveCategories } from "@/services/Categories/categoryServices"
+import { useAsyncData } from "@/lib/hooks/use-async-data"
+import { useRecordDetails } from "@/lib/hooks/use-record-details"
+import { getErrorMessage } from "@/lib/tickets"
 import { GetActiveBrands } from "@/services/Brands/brandServices"
+import { GetActiveCategories } from "@/services/Categories/categoryServices"
+import { GetCustomers } from "@/services/Customers/customerServices"
 import {
   CreateDevice,
   DeleteDevice,
@@ -43,14 +64,23 @@ import {
   UpdateDevice,
 } from "@/services/Devices/deviceServices"
 
-const skeletonRows = [0, 1, 2]
-
 type DeviceFormValues = {
   model: string
   serialNumber: string
   brandId: string
   categoryId: string
   customerId: string
+}
+
+type DeviceListItem = {
+  id: string
+  model: string
+  serialNumber: string | null
+  brandName: string
+  categoryName: string
+  customerId: string
+  customerName: string
+  isDeleted: boolean
 }
 
 const emptyForm: DeviceFormValues = {
@@ -61,46 +91,162 @@ const emptyForm: DeviceFormValues = {
   customerId: "",
 }
 
-function getErrorMessage(error: unknown, fallback: string) {
-  return error instanceof Error && error.message ? error.message : fallback
+function toListItem(device: Device | DeviceSummary): DeviceListItem {
+  return {
+    id: device.id,
+    model: device.model,
+    serialNumber: device.serialNumber,
+    brandName: device.brandName,
+    categoryName: device.categoryName,
+    customerId: device.customerId,
+    customerName: device.customerName,
+    isDeleted: device.isDeleted ?? false,
+  }
 }
 
-function DeviceStatusBadge({ isDeleted = false }: { isDeleted?: boolean }) {
-  return (
-    <span
-      className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium ${
-        isDeleted
-          ? "bg-destructive/10 text-destructive"
-          : "bg-green-500/10 text-green-600"
-      }`}
-    >
-      {isDeleted ? "Deleted" : "Active"}
-    </span>
-  )
+function toFormValues(device: Device): DeviceFormValues {
+  return {
+    model: device.model,
+    serialNumber: device.serialNumber ?? "",
+    brandId: device.brandId,
+    categoryId: device.categoryId,
+    customerId: device.customerId,
+  }
 }
 
-function DeviceDetailItem({
-  label,
-  children,
-  breakAll = false,
+function DevicePanel({
+  device,
+  isLoading,
+  error,
+  restoring,
+  onEdit,
+  onDelete,
+  onRestore,
 }: {
-  label: string
-  children: ReactNode
-  breakAll?: boolean
+  device: Device | null
+  isLoading: boolean
+  error: string | null
+  restoring: boolean
+  onEdit: (device: Device) => void
+  onDelete: (device: Device) => void
+  onRestore: (device: Device) => void
 }) {
+  if (!device) {
+    if (isLoading) {
+      return (
+        <div className="space-y-3 p-6">
+          <Skeleton className="h-14 w-14 rounded-full" />
+          <Skeleton className="h-4 w-40" />
+          <Skeleton className="h-4 w-3/4" />
+          <Skeleton className="h-4 w-2/3" />
+        </div>
+      )
+    }
+
+    return (
+      <DetailMessage destructive>{error ?? "Device not found."}</DetailMessage>
+    )
+  }
+
   return (
-    <div className="flex flex-col gap-1">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className={breakAll ? "break-all" : "wrap-break-word"}>{children}</dd>
-    </div>
+    <DetailPanel>
+      <DetailIdentity
+        leading={
+          <InitialsAvatar
+            name={device.model}
+            icon={Smartphone}
+            size="lg"
+            muted={device.isDeleted}
+          />
+        }
+        title={device.model}
+        description={device.customerName}
+        badge={
+          <StatusBadge tone={device.isDeleted ? "danger" : "success"}>
+            {device.isDeleted ? "Deleted" : "Active"}
+          </StatusBadge>
+        }
+      />
+
+      <DetailInfoList>
+        <DetailInfoRow icon={<Hash />} label="Serial number">
+          {device.serialNumber ? (
+            <bdi dir="ltr" className="text-start">
+              {device.serialNumber}
+            </bdi>
+          ) : (
+            <span className="text-muted-foreground">—</span>
+          )}
+        </DetailInfoRow>
+
+        <DetailInfoRow icon={<Tag />} label="Brand">
+          {device.brandName}
+        </DetailInfoRow>
+
+        <DetailInfoRow icon={<Tags />} label="Category">
+          {device.categoryName}
+        </DetailInfoRow>
+
+        <DetailInfoRow icon={<UserRound />} label="Customer">
+          {device.customerName}
+        </DetailInfoRow>
+
+        <DetailInfoRow icon={<Hash />} label="ID">
+          <bdi className="text-xs break-all text-muted-foreground">
+            {device.id}
+          </bdi>
+        </DetailInfoRow>
+      </DetailInfoList>
+
+      {error && (
+        <p role="alert" className="px-5 pt-3 text-xs text-destructive">
+          {error}
+        </p>
+      )}
+
+      <DetailFooter meta={<bdi>{device.id}</bdi>}>
+        {device.isDeleted ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={restoring}
+            onClick={() => onRestore(device)}
+          >
+            {restoring ? <Loader2 className="animate-spin" /> : <RotateCcw />}
+            Restore
+          </Button>
+        ) : (
+          <>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={isLoading}
+              onClick={() => onEdit(device)}
+            >
+              <Pencil />
+              Edit
+            </Button>
+
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+              onClick={() => onDelete(device)}
+            >
+              <Trash2 />
+              Delete
+            </Button>
+          </>
+        )}
+      </DetailFooter>
+    </DetailPanel>
   )
 }
 
 function DevicesPage() {
-  const [devices, setDevices] = useState<Device[]>([])
-  const [customerDeviceSummaries, setCustomerDeviceSummaries] = useState<
-    DeviceSummary[]
-  >([])
   const [customers, setCustomers] = useState<Customer[]>([])
   const [brands, setBrands] = useState<Brand[]>([])
   const [categories, setCategories] = useState<Category[]>([])
@@ -108,8 +254,7 @@ function DevicesPage() {
   const [lookupReloadToken, setLookupReloadToken] = useState(0)
 
   const [customerFilter, setCustomerFilter] = useState("")
-  const [isLoading, setIsLoading] = useState(true)
-  const [loadError, setLoadError] = useState<string | null>(null)
+  const [searchInput, setSearchInput] = useState("")
   const [actionError, setActionError] = useState<string | null>(null)
 
   const [formIsOpen, setFormIsOpen] = useState(false)
@@ -119,18 +264,12 @@ function DevicesPage() {
   const [isSaving, setIsSaving] = useState(false)
   const [loadingDeviceId, setLoadingDeviceId] = useState<string | null>(null)
 
-  const [deviceToDelete, setDeviceToDelete] = useState<Device | null>(null)
+  const [deviceToDelete, setDeviceToDelete] = useState<DeviceListItem | null>(
+    null
+  )
   const [deleteError, setDeleteError] = useState<string | null>(null)
   const [isDeleting, setIsDeleting] = useState(false)
   const [restoringId, setRestoringId] = useState<string | null>(null)
-
-  const [detailsId, setDetailsId] = useState<string | null>(null)
-  const [details, setDetails] = useState<Device | null>(null)
-  const [detailsError, setDetailsError] = useState<string | null>(null)
-  const [detailsIsLoading, setDetailsIsLoading] = useState(false)
-
-  const latestRequestId = useRef(0)
-  const [reloadToken, setReloadToken] = useState(0)
 
   useEffect(() => {
     let isCancelled = false
@@ -138,6 +277,7 @@ function DevicesPage() {
     Promise.all([GetCustomers(), GetActiveCategories(), GetActiveBrands()])
       .then(([customerData, categoryData, brandData]) => {
         if (isCancelled) return
+
         setCustomers(customerData)
         setCategories(categoryData)
         setBrands(brandData)
@@ -145,75 +285,59 @@ function DevicesPage() {
       })
       .catch((error) => {
         if (isCancelled) return
+
         setLookupsError(
           getErrorMessage(error, "Failed to load form options. Please retry.")
         )
       })
+
     return () => {
       isCancelled = true
     }
   }, [lookupReloadToken])
 
-  useEffect(() => {
-    const requestId = ++latestRequestId.current
-    const request = customerFilter
-      ? GetDevicesByCustomer(customerFilter)
-      : GetDevices()
+  const devicesQuery = useAsyncData(
+    async () => {
+      const data = customerFilter
+        ? await GetDevicesByCustomer(customerFilter)
+        : await GetDevices()
 
-    request
-      .then((data) => {
-        if (requestId !== latestRequestId.current) return
-        if (customerFilter) {
-          setCustomerDeviceSummaries(data as DeviceSummary[])
-          setDevices([])
-        } else {
-          setCustomerDeviceSummaries([])
-          setDevices(data as Device[])
-        }
-        setLoadError(null)
-      })
-      .catch((error) => {
-        if (requestId !== latestRequestId.current) return
-        setDevices([])
-        setLoadError(
-          getErrorMessage(error, "Failed to load devices. Please try again.")
-        )
-      })
-      .finally(() => {
-        if (requestId === latestRequestId.current) setIsLoading(false)
-      })
-  }, [customerFilter, reloadToken])
-
-  useEffect(() => {
-    if (!detailsId) return
-    let isCancelled = false
-
-    const loadDevice = async () => {
-      try {
-        const data = await GetDeviceById(detailsId)
-        if (isCancelled) return
-        if (data) setDetails(data)
-        else setDetailsError("Device not found.")
-      } catch (error) {
-        if (isCancelled) return
-        setDetailsError(
-          getErrorMessage(error, "Failed to load device details.")
-        )
-      } finally {
-        if (!isCancelled) setDetailsIsLoading(false)
-      }
+      return data.map(toListItem)
+    },
+    [customerFilter],
+    {
+      initialData: [] as DeviceListItem[],
+      errorMessage: "Failed to load devices. Please try again.",
+      resetOnError: true,
     }
+  )
 
-    void loadDevice()
-    return () => {
-      isCancelled = true
-    }
-  }, [detailsId])
+  const details = useRecordDetails<Device>(GetDeviceById, {
+    notFoundMessage: "Device not found.",
+    errorMessage: "Failed to load device details.",
+  })
 
-  const retryLoadDevices = () => {
-    setIsLoading(true)
-    setLoadError(null)
-    setReloadToken((token) => token + 1)
+  const selectedDevice =
+    details.record?.id === details.selectedId ? details.record : null
+
+  const visibleDevices = useMemo(() => {
+    const term = searchInput.trim().toLowerCase()
+    if (!term) return devicesQuery.data
+
+    return devicesQuery.data.filter((device) =>
+      [
+        device.model,
+        device.serialNumber,
+        device.brandName,
+        device.categoryName,
+        device.customerName,
+      ].some((value) => value?.toLowerCase().includes(term))
+    )
+  }, [devicesQuery.data, searchInput])
+
+  const retryLookups = () => {
+    setLookupsError(null)
+    setLookupReloadToken((token) => token + 1)
   }
 
   const openCreateDialog = () => {
@@ -224,26 +348,22 @@ function DevicesPage() {
     setFormIsOpen(true)
   }
 
-  const openEditDialog = async (device: Device) => {
+  const openEditDialog = async (device: DeviceListItem) => {
     if (loadingDeviceId) return
+
     setActionError(null)
     setLoadingDeviceId(device.id)
 
     try {
       const fullDevice = await GetDeviceById(device.id)
+
       if (!fullDevice) {
         setActionError("Device not found.")
         return
       }
 
       setEditingDeviceId(fullDevice.id)
-      setFormValues({
-        model: fullDevice.model,
-        serialNumber: fullDevice.serialNumber ?? "",
-        brandId: fullDevice.brandId,
-        categoryId: fullDevice.categoryId,
-        customerId: fullDevice.customerId,
-      })
+      setFormValues(toFormValues(fullDevice))
       setFormError(null)
       setFormIsOpen(true)
     } catch (error) {
@@ -275,6 +395,7 @@ function DevicesPage() {
       setFormError("Please enter the device model.")
       return
     }
+
     if (!input.brandId || !input.categoryId || !input.customerId) {
       setFormError("Please select a brand, category, and customer.")
       return
@@ -284,12 +405,23 @@ function DevicesPage() {
     setFormError(null)
 
     try {
-      if (editingDeviceId) await UpdateDevice(editingDeviceId, input)
-      else await CreateDevice(input)
+      if (editingDeviceId) {
+        await UpdateDevice(editingDeviceId, input)
+
+        if (details.selectedId === editingDeviceId) {
+          try {
+            const fresh = await GetDeviceById(editingDeviceId)
+            if (fresh) details.setRecord(fresh)
+          } catch {
+            // The list reload below still refreshes the summary row.
+          }
+        }
+      } else {
+        await CreateDevice(input)
+      }
 
       setFormIsOpen(false)
-      setIsLoading(true)
-      setReloadToken((token) => token + 1)
+      devicesQuery.reload()
     } catch (error) {
       setFormError(
         getErrorMessage(error, "Failed to save device. Please try again.")
@@ -299,24 +431,29 @@ function DevicesPage() {
     }
   }
 
+  const setDeletedState = (id: string, isDeleted: boolean) => {
+    devicesQuery.setData((current) =>
+      current.map((device) =>
+        device.id === id ? { ...device, isDeleted } : device
+      )
+    )
+
+    details.setRecord((current) =>
+      current && current.id === id ? { ...current, isDeleted } : current
+    )
+  }
+
   const handleDeleteDevice = async () => {
     if (!deviceToDelete || isDeleting) return
+
     const { id } = deviceToDelete
+
     setIsDeleting(true)
     setDeleteError(null)
 
     try {
       await DeleteDevice(id)
-      setCustomerDeviceSummaries((current) =>
-        current.map((item) =>
-          item.id === id ? { ...item, isDeleted: true } : item
-        )
-      )
-      setDevices((current) =>
-        current.map((device) =>
-          device.id === id ? { ...device, isDeleted: true } : device
-        )
-      )
+      setDeletedState(id, true)
       setDeviceToDelete(null)
     } catch (error) {
       setDeleteError(
@@ -327,26 +464,28 @@ function DevicesPage() {
     }
   }
 
-  const openDetails = (id: string) => {
-    setDetails(null)
-    setDetailsError(null)
-    setDetailsIsLoading(true)
-    setDetailsId(id)
+  const handleRestoreDevice = async (device: { id: string }) => {
+    if (restoringId) return
+
+    setRestoringId(device.id)
+    setActionError(null)
+
+    try {
+      await RestoreDevice(device.id)
+      setDeletedState(device.id, false)
+    } catch (error) {
+      setActionError(
+        getErrorMessage(error, "Failed to restore device. Please try again.")
+      )
+    } finally {
+      setRestoringId(null)
+    }
   }
 
-  const closeDetails = () => {
-    setDetailsId(null)
-    setDetails(null)
-    setDetailsError(null)
-    setDetailsIsLoading(false)
+  const askToDelete = (device: DeviceListItem) => {
+    setDeleteError(null)
+    setDeviceToDelete(device)
   }
-
-  const visibleDevices = devices.filter(
-    (device) => !customerFilter || device.customerId === customerFilter
-  )
-  const visibleDeviceCount = customerFilter
-    ? customerDeviceSummaries.length
-    : visibleDevices.length
 
   const customerOptions = customers.map((customer) => ({
     value: customer.id,
@@ -361,7 +500,7 @@ function DevicesPage() {
           {
             value: formValues.brandId,
             label: `${
-              devices.find((device) => device.brandId === formValues.brandId)
+              devicesQuery.data.find((device) => device.id === editingDeviceId)
                 ?.brandName ?? "Current brand"
             } (inactive)`,
           },
@@ -380,468 +519,379 @@ function DevicesPage() {
           {
             value: formValues.categoryId,
             label: `${
-              devices.find(
-                (device) => device.categoryId === formValues.categoryId
-              )?.categoryName ?? "Current category"
+              devicesQuery.data.find((device) => device.id === editingDeviceId)
+                ?.categoryName ?? "Current category"
             } (inactive)`,
           },
         ]
       : []),
   ]
 
+  const detailPanel = (
+    <DevicePanel
+      device={selectedDevice}
+      isLoading={details.isLoading}
+      error={details.error}
+      restoring={restoringId === details.selectedId}
+      onEdit={(device) =>
+        openEditDialog({
+          id: device.id,
+          model: device.model,
+          serialNumber: device.serialNumber,
+          brandName: device.brandName,
+          categoryName: device.categoryName,
+          customerId: device.customerId,
+          customerName: device.customerName,
+          isDeleted: device.isDeleted,
+        })
+      }
+      onDelete={askToDelete}
+      onRestore={handleRestoreDevice}
+    />
+  )
+
   return (
-    <div className="h-full w-full bg-grid p-10">
-      <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">Devices</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Manage customer devices and their details.
-          </p>
-        </div>
-
-        <Button
-          type="button"
-          className="h-9 px-3.5"
-          onClick={openCreateDialog}
-          disabled={Boolean(lookupsError)}
-        >
-          <Plus className="size-4" />
-          Add Device
-        </Button>
-      </div>
-
-      <section className="overflow-hidden rounded-xl border border-border bg-card">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-4 sm:px-5">
-          <div>
-            <h2 className="text-sm font-semibold">Devices</h2>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {customerFilter
-                ? `Devices for ${customers.find((item) => item.id === customerFilter)?.name ?? "selected customer"}.`
-                : "View and manage all devices."}
-            </p>
-          </div>
-          <span className="text-xs text-muted-foreground">
-            {isLoading ? "Loading…" : `${visibleDeviceCount} Devices`}
-          </span>
-        </div>
-
-        <div className="flex flex-wrap items-end gap-3 border-b border-border px-4 py-3 sm:px-5">
-          <Field className="w-full sm:max-w-xs">
-            <FieldLabel htmlFor="device-customer-filter">
-              Filter by customer
-            </FieldLabel>
-            <Select
-              items={[
-                { value: null, label: "All customers" },
-                ...customerOptions,
-              ]}
-              value={customerFilter || null}
-              onValueChange={(value) => {
-                setIsLoading(true)
-                setLoadError(null)
-                setActionError(null)
-                setCustomerFilter(value ?? "")
-              }}
-            >
-              <SelectTrigger id="device-customer-filter" className="w-full">
-                <SelectValue placeholder="All customers" />
-              </SelectTrigger>
-
-              <SelectContent>
-                <SelectItem value={null}>All customers</SelectItem>
-
-                {customers.map((customer) => (
-                  <SelectItem key={customer.id} value={customer.id}>
-                    {customer.name} — {customer.phoneNumber}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          {lookupsError && (
-            <div className="flex flex-wrap items-center gap-2 text-xs text-destructive">
-              <span role="alert">{lookupsError}</span>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  setLookupsError(null)
-                  setLookupReloadToken((token) => token + 1)
-                }}
-              >
-                <RefreshCw /> Retry lookups
-              </Button>
-            </div>
-          )}
-        </div>
-
-        {actionError && (
-          <div
-            role="alert"
-            className="border-b border-border bg-destructive/10 px-4 py-2.5 text-xs text-destructive sm:px-5"
+    <PageContainer>
+      <PageHeader
+        title="Devices"
+        description="Manage customer devices and their details."
+        actions={
+          <Button
+            type="button"
+            className="h-9 px-3.5"
+            onClick={openCreateDialog}
+            disabled={Boolean(lookupsError)}
           >
-            {actionError}
-          </div>
-        )}
+            <Plus className="size-4" />
+            Add device
+          </Button>
+        }
+      />
 
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-245 border-collapse text-start">
-            <thead>
-              <tr className="bg-muted/40 text-xs font-medium text-muted-foreground">
-                <th className="px-4 py-3 text-start">Model</th>
-                <th className="px-4 py-3 text-start">Serial number</th>
-                <th className="px-4 py-3 text-start">Brand</th>
-                <th className="px-4 py-3 text-start">Category</th>
-                <th className="px-4 py-3 text-start">Customer</th>
-                <th className="px-4 py-3 text-start">Status</th>
-                <th className="px-5 py-3 text-end">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {isLoading &&
-                skeletonRows.map((row) => (
-                  <tr
-                    key={`skeleton-${row}`}
-                    className="border-t border-border/70"
-                  >
-                    {Array.from({ length: 8 }, (_, index) => (
-                      <td className="px-4 py-3.5" key={index}>
-                        <Skeleton className="h-4 w-24" />
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-
-              {!isLoading &&
-                (customerFilter ? customerDeviceSummaries : visibleDevices).map(
-                  (device) => (
-                    <tr
-                      key={device.id}
-                      className="border-t border-border/70 text-sm transition-colors hover:bg-muted/30"
+      <MasterDetail
+        hasSelection={details.selectedId !== null}
+        onCloseDetail={details.close}
+        title="Device details"
+        description="Full information for this device."
+        detail={detailPanel}
+        placeholder={
+          <DetailPlaceholder icon={Smartphone}>
+            Select a device to see its details.
+          </DetailPlaceholder>
+        }
+      >
+        <DataList
+          ariaLabel="Devices"
+          items={visibleDevices}
+          getKey={(device) => device.id}
+          selectedKey={details.selectedId}
+          isLoading={devicesQuery.isLoading}
+          showSkeleton={devicesQuery.showSkeleton}
+          isRefreshing={devicesQuery.isRefreshing}
+          error={devicesQuery.error}
+          onRetry={devicesQuery.retry}
+          skeletonRows={3}
+          banner={
+            <>
+              {lookupsError && (
+                <InlineAlert
+                  action={
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={retryLookups}
                     >
-                      <td className="px-4 py-3.5 font-medium">
-                        <Button
-                          type="button"
-                          variant="link"
-                          size="xs"
-                          className="h-auto p-0 text-xs font-normal  hover:text-foreground"
-                          onClick={() => openDetails(device.id)}
-                        >
-                          {device.model}
-                        </Button>
-                      </td>
-                      <td className="px-4 py-3.5 text-muted-foreground">
-                        {device.serialNumber ? (
-                          <bdi dir="ltr">{device.serialNumber}</bdi>
-                        ) : (
-                          "—"
-                        )}
-                      </td>
-                      <td className="px-4 py-3.5">{device.brandName}</td>
-                      <td className="px-4 py-3.5">{device.categoryName}</td>
-                      <td className="px-4 py-3.5">{device.customerName}</td>
-                      <td className="px-4 py-3.5">
-                        <DeviceStatusBadge
-                          isDeleted={device.isDeleted ?? false}
-                        />
-                      </td>
-                      <td className="px-5 py-3.5 text-end">
-                        <div className="flex items-center justify-end gap-2">
-                          {(device.isDeleted ?? false) ? (
-                            <Button
-                              type="button"
-                              size="xs"
-                              variant="ghost"
-                              disabled={restoringId === device.id}
-                              onClick={async () => {
-                                setRestoringId(device.id)
-                                setActionError(null)
-                                try {
-                                  await RestoreDevice(device.id)
-                                  setDevices((current) =>
-                                    current.map((item) =>
-                                      item.id === device.id
-                                        ? { ...item, isDeleted: false }
-                                        : item
-                                    )
-                                  )
-                                  setCustomerDeviceSummaries((current) =>
-                                    current.map((item) =>
-                                      item.id === device.id
-                                        ? { ...item, isDeleted: false }
-                                        : item
-                                    )
-                                  )
-                                } catch (error) {
-                                  setActionError(
-                                    getErrorMessage(
-                                      error,
-                                      "Failed to restore device. Please try again."
-                                    )
-                                  )
-                                } finally {
-                                  setRestoringId(null)
-                                }
-                              }}
-                            >
-                              {restoringId === device.id ? (
-                                <Loader2 className="animate-spin" />
-                              ) : (
-                                <RotateCcw />
-                              )}
-                              Restore
-                            </Button>
-                          ) : (
-                            <>
-                              <Button
-                                type="button"
-                                size="xs"
-                                variant="ghost"
-                                disabled={loadingDeviceId === device.id}
-                                onClick={() => {
-                                  void GetDeviceById(device.id)
-                                    .then((fullDevice) => {
-                                      if (fullDevice)
-                                        void openEditDialog(fullDevice)
-                                      else setActionError("Device not found.")
-                                    })
-                                    .catch((error) => {
-                                      setActionError(
-                                        getErrorMessage(
-                                          error,
-                                          "Failed to load device."
-                                        )
-                                      )
-                                    })
-                                }}
-                              >
-                                {loadingDeviceId === device.id ? (
-                                  <Loader2 className="animate-spin" />
-                                ) : (
-                                  <Pencil />
-                                )}
-                                Edit
-                              </Button>
-                              <Button
-                                type="button"
-                                size="xs"
-                                variant="ghost"
-                                className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                                onClick={() => {
-                                  setDeleteError(null)
-                                  const fullDevice = devices.find(
-                                    (item) => item.id === device.id
-                                  )
-                                  if (fullDevice) setDeviceToDelete(fullDevice)
-                                  else {
-                                    void GetDeviceById(device.id)
-                                      .then((full) => {
-                                        if (full) setDeviceToDelete(full)
-                                        else setActionError("Device not found.")
-                                      })
-                                      .catch((error) => {
-                                        setActionError(
-                                          getErrorMessage(
-                                            error,
-                                            "Failed to load device."
-                                          )
-                                        )
-                                      })
-                                  }
-                                }}
-                              >
-                                <Trash2 /> Delete
-                              </Button>
-                            </>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  )
-                )}
-
-              {!isLoading && visibleDeviceCount === 0 && (
-                <tr>
-                  <td
-                    colSpan={8}
-                    className="px-5 py-10 text-center text-sm text-muted-foreground"
-                  >
-                    {loadError ? (
-                      <div className="flex flex-col items-center gap-3">
-                        <span className="text-destructive">{loadError}</span>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={retryLoadDevices}
-                        >
-                          <RefreshCw /> Try again
-                        </Button>
-                      </div>
-                    ) : customerFilter ? (
-                      "No devices found for this customer."
-                    ) : (
-                      "No devices found."
-                    )}
-                  </td>
-                </tr>
+                      <RefreshCw />
+                      Retry
+                    </Button>
+                  }
+                >
+                  {lookupsError}
+                </InlineAlert>
               )}
-            </tbody>
-          </table>
-        </div>
-      </section>
 
-      <Dialog
+              {actionError && <InlineAlert>{actionError}</InlineAlert>}
+            </>
+          }
+          toolbar={
+            <ListToolbar
+              search={{
+                value: searchInput,
+                onChange: setSearchInput,
+                onClear: searchInput ? () => setSearchInput("") : undefined,
+                placeholder: "Search devices, serial, customer…",
+                ariaLabel: "Search devices",
+              }}
+              summary={
+                devicesQuery.isLoading
+                  ? "Loading…"
+                  : `${visibleDevices.length} ${
+                      visibleDevices.length === 1 ? "device" : "devices"
+                    }`
+              }
+            >
+              <Select
+                items={[
+                  { value: null, label: "All customers" },
+                  ...customerOptions,
+                ]}
+                value={customerFilter || null}
+                onValueChange={(value) => setCustomerFilter(value ?? "")}
+              >
+                <SelectTrigger
+                  aria-label="Filter devices by customer"
+                  className="h-9 w-full sm:w-64"
+                >
+                  <SelectValue placeholder="All customers" />
+                </SelectTrigger>
+
+                <SelectContent>
+                  <SelectItem value={null}>All customers</SelectItem>
+
+                  {customers.map((customer) => (
+                    <SelectItem key={customer.id} value={customer.id}>
+                      {customer.name} — {customer.phoneNumber}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </ListToolbar>
+          }
+          empty={{
+            icon: Smartphone,
+            title: searchInput.trim()
+              ? "No devices match your search."
+              : customerFilter
+                ? "No devices found for this customer."
+                : "No devices yet.",
+            action:
+              !searchInput.trim() && !lookupsError ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={openCreateDialog}
+                  disabled={Boolean(lookupsError)}
+                >
+                  <Plus />
+                  Add device
+                </Button>
+              ) : undefined,
+          }}
+          renderRow={(device, { selected }) => (
+            <DataRow
+              selected={selected}
+              onSelect={() => details.open(device.id)}
+              leading={
+                <InitialsAvatar
+                  name={device.model}
+                  icon={Smartphone}
+                  muted={device.isDeleted}
+                />
+              }
+              title={device.model}
+              muted={device.isDeleted}
+              description={
+                <>
+                  <bdi dir="ltr">{device.serialNumber ?? "—"}</bdi>
+                  <span className="hidden truncate sm:inline">
+                    {device.brandName} · {device.categoryName}
+                  </span>
+                  <span className="hidden truncate md:inline">
+                    {device.customerName}
+                  </span>
+                </>
+              }
+              trailing={
+                <StatusBadge tone={device.isDeleted ? "danger" : "success"}>
+                  {device.isDeleted ? "Deleted" : "Active"}
+                </StatusBadge>
+              }
+              actionsReveal={!device.isDeleted}
+              actions={
+                device.isDeleted ? (
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                    disabled={restoringId === device.id}
+                    onClick={() => handleRestoreDevice(device)}
+                  >
+                    {restoringId === device.id ? (
+                      <Loader2 className="animate-spin" />
+                    ) : (
+                      <RotateCcw />
+                    )}
+                    Restore
+                  </Button>
+                ) : (
+                  <>
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant="ghost"
+                      className="text-muted-foreground"
+                      disabled={loadingDeviceId === device.id}
+                      aria-label={`Edit ${device.model}`}
+                      title="Edit"
+                      onClick={() => openEditDialog(device)}
+                    >
+                      {loadingDeviceId === device.id ? (
+                        <Loader2 className="animate-spin" />
+                      ) : (
+                        <Pencil />
+                      )}
+                    </Button>
+
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant="ghost"
+                      className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                      aria-label={`Delete ${device.model}`}
+                      title="Delete"
+                      onClick={() => askToDelete(device)}
+                    >
+                      <Trash2 />
+                    </Button>
+                  </>
+                )
+              }
+            />
+          )}
+        />
+      </MasterDetail>
+
+      <FormDialog
         open={formIsOpen}
         onOpenChange={(open) => {
           setFormIsOpen(open)
           if (!open) setFormError(null)
         }}
+        title={editingDeviceId ? "Edit device" : "Add device"}
+        description={
+          editingDeviceId
+            ? "Update this device's details."
+            : "Add a device to a customer's record."
+        }
+        error={formError}
+        isSaving={isSaving}
+        submitLabel={editingDeviceId ? "Save changes" : "Create device"}
+        onSubmit={handleSaveDevice}
       >
-        <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-lg">
-          <form onSubmit={handleSaveDevice} className="space-y-4">
-            <DialogHeader>
-              <DialogTitle>
-                {editingDeviceId ? "Edit Device" : "Add Device"}
-              </DialogTitle>
-              <DialogDescription>
-                {editingDeviceId
-                  ? "Update this device's details."
-                  : "Add a device to a customer's record."}
-              </DialogDescription>
-            </DialogHeader>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field className="sm:col-span-2">
+            <FieldLabel htmlFor="device-model">Model</FieldLabel>
 
-            <div className="mt-4 grid gap-4 sm:grid-cols-2">
-              <Field className="sm:col-span-2">
-                <FieldLabel htmlFor="device-model">Model</FieldLabel>
-                <Input
-                  id="device-model"
-                  value={formValues.model}
-                  onChange={(event) =>
-                    updateFormValue("model", event.target.value)
-                  }
-                  placeholder="Device model"
-                  disabled={isSaving}
-                  aria-invalid={formError ? true : undefined}
-                />
-              </Field>
+            <Input
+              id="device-model"
+              value={formValues.model}
+              onChange={(event) => updateFormValue("model", event.target.value)}
+              placeholder="Device model"
+              disabled={isSaving}
+              aria-invalid={formError ? true : undefined}
+            />
+          </Field>
 
-              <Field>
-                <FieldLabel htmlFor="device-serial">Serial number</FieldLabel>
-                <Input
-                  id="device-serial"
-                  value={formValues.serialNumber}
-                  onChange={(event) =>
-                    updateFormValue("serialNumber", event.target.value)
-                  }
-                  placeholder="Optional"
-                  disabled={isSaving}
-                />
-              </Field>
+          <Field>
+            <FieldLabel htmlFor="device-serial">Serial number</FieldLabel>
 
-              <Field>
-                <FieldLabel htmlFor="device-brand">Brand</FieldLabel>
-                <Select
-                  items={brandOptions}
-                  value={formValues.brandId || null}
-                  onValueChange={(value) =>
-                    updateFormValue("brandId", value ?? "")
-                  }
-                  disabled={isSaving}
-                >
-                  <SelectTrigger
-                    id="device-brand"
-                    aria-invalid={formError ? true : undefined}
-                  >
-                    <SelectValue placeholder="Select a brand" />
-                  </SelectTrigger>
+            <Input
+              id="device-serial"
+              value={formValues.serialNumber}
+              onChange={(event) =>
+                updateFormValue("serialNumber", event.target.value)
+              }
+              placeholder="Optional"
+              disabled={isSaving}
+            />
+          </Field>
 
-                  <SelectContent>
-                    {brandOptions.map((option) => (
-                      <SelectItem key={option.value} value={option.value}>
-                        {option.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </Field>
+          <Field>
+            <FieldLabel htmlFor="device-brand">Brand</FieldLabel>
 
-              <Field>
-                <FieldLabel htmlFor="device-category">Category</FieldLabel>
-                <Select
-                  items={categoryOptions}
-                  value={formValues.categoryId || null}
-                  onValueChange={(value) =>
-                    updateFormValue("categoryId", value ?? "")
-                  }
-                  disabled={isSaving}
-                >
-                  <SelectTrigger
-                    id="device-category"
-                    aria-invalid={formError ? true : undefined}
-                  >
-                    <SelectValue placeholder="Select a category" />
-                  </SelectTrigger>
-
-                  <SelectContent>
-                    {categoryOptions.map((option) => (
-                      <SelectItem key={option.value} value={option.value}>
-                        {option.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </Field>
-
-              <Field className="sm:col-span-2">
-                <FieldLabel htmlFor="device-customer">Customer</FieldLabel>
-                <Select
-                  items={customerOptions}
-                  value={formValues.customerId || null}
-                  onValueChange={(value) =>
-                    updateFormValue("customerId", value ?? "")
-                  }
-                  disabled={isSaving}
-                >
-                  <SelectTrigger
-                    id="device-customer"
-                    aria-invalid={formError ? true : undefined}
-                  >
-                    <SelectValue placeholder="Select a customer" />
-                  </SelectTrigger>
-
-                  <SelectContent>
-                    {customerOptions.map((option) => (
-                      <SelectItem key={option.value} value={option.value}>
-                        {option.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </Field>
-            </div>
-
-            <FieldError>{formError}</FieldError>
-            <div className="mt-6 flex justify-end gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                disabled={isSaving}
-                onClick={() => setFormIsOpen(false)}
+            <Select
+              items={brandOptions}
+              value={formValues.brandId || null}
+              onValueChange={(value) => updateFormValue("brandId", value ?? "")}
+              disabled={isSaving}
+            >
+              <SelectTrigger
+                id="device-brand"
+                aria-invalid={formError ? true : undefined}
               >
-                Cancel
-              </Button>
-              <Button type="submit" disabled={isSaving}>
-                {isSaving && <Loader2 className="animate-spin" />}
-                {editingDeviceId ? "Save changes" : "Create Device"}
-              </Button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
+                <SelectValue placeholder="Select a brand" />
+              </SelectTrigger>
 
-      <Dialog
+              <SelectContent>
+                {brandOptions.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+
+          <Field>
+            <FieldLabel htmlFor="device-category">Category</FieldLabel>
+
+            <Select
+              items={categoryOptions}
+              value={formValues.categoryId || null}
+              onValueChange={(value) =>
+                updateFormValue("categoryId", value ?? "")
+              }
+              disabled={isSaving}
+            >
+              <SelectTrigger
+                id="device-category"
+                aria-invalid={formError ? true : undefined}
+              >
+                <SelectValue placeholder="Select a category" />
+              </SelectTrigger>
+
+              <SelectContent>
+                {categoryOptions.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+
+          <Field className="sm:col-span-2">
+            <FieldLabel htmlFor="device-customer">Customer</FieldLabel>
+
+            <Select
+              items={customerOptions}
+              value={formValues.customerId || null}
+              onValueChange={(value) =>
+                updateFormValue("customerId", value ?? "")
+              }
+              disabled={isSaving}
+            >
+              <SelectTrigger
+                id="device-customer"
+                aria-invalid={formError ? true : undefined}
+              >
+                <SelectValue placeholder="Select a customer" />
+              </SelectTrigger>
+
+              <SelectContent>
+                {customerOptions.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+        </div>
+      </FormDialog>
+
+      <ConfirmDialog
         open={deviceToDelete !== null}
         onOpenChange={(open) => {
           if (!open && !isDeleting) {
@@ -849,93 +899,19 @@ function DevicesPage() {
             setDeleteError(null)
           }
         }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Delete device</DialogTitle>
-            <DialogDescription>
-              Are you sure you want to delete “{deviceToDelete?.model}”? This is
-              a soft delete: the device can be restored later.
-            </DialogDescription>
-          </DialogHeader>
-          <FieldError>{deleteError}</FieldError>
-          <div className="mt-2 flex justify-end gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={isDeleting}
-              onClick={() => setDeviceToDelete(null)}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              disabled={isDeleting}
-              onClick={handleDeleteDevice}
-            >
-              {isDeleting && <Loader2 className="animate-spin" />} Yes, delete
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog
-        open={detailsId !== null}
-        onOpenChange={(open) => {
-          if (!open) closeDetails()
-        }}
-      >
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Device details</DialogTitle>
-            <DialogDescription>
-              Full information for this device.
-            </DialogDescription>
-          </DialogHeader>
-          {detailsIsLoading ? (
-            <div className="space-y-3">
-              <Skeleton className="h-4 w-full" />
-              <Skeleton className="h-4 w-3/4" />
-              <Skeleton className="h-4 w-2/3" />
-            </div>
-          ) : detailsError ? (
-            <p className="text-sm text-destructive">{detailsError}</p>
-          ) : details ? (
-            <dl className="grid gap-3 text-sm">
-              <DeviceDetailItem label="ID" breakAll>
-                <bdi>{details.id}</bdi>
-              </DeviceDetailItem>
-              <DeviceDetailItem label="Model">{details.model}</DeviceDetailItem>
-              <DeviceDetailItem label="Serial number">
-                {details.serialNumber ? (
-                  <bdi dir="ltr">{details.serialNumber}</bdi>
-                ) : (
-                  "—"
-                )}
-              </DeviceDetailItem>
-              <DeviceDetailItem label="Brand">
-                {details.brandName}
-              </DeviceDetailItem>
-              <DeviceDetailItem label="Category">
-                {details.categoryName}
-              </DeviceDetailItem>
-              <DeviceDetailItem label="Customer">
-                {details.customerName}
-              </DeviceDetailItem>
-              <DeviceDetailItem label="Status">
-                <DeviceStatusBadge isDeleted={details.isDeleted} />
-              </DeviceDetailItem>
-            </dl>
-          ) : null}
-          <div className="mt-2 flex justify-end">
-            <Button type="button" variant="outline" onClick={closeDetails}>
-              Close
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-    </div>
+        title="Delete device"
+        description={
+          <>
+            Are you sure you want to delete “{deviceToDelete?.model}”? This is a
+            soft delete: the device can be restored later.
+          </>
+        }
+        confirmLabel="Delete"
+        onConfirm={handleDeleteDevice}
+        isConfirming={isDeleting}
+        error={deleteError}
+      />
+    </PageContainer>
   )
 }
 

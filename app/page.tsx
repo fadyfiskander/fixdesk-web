@@ -1,12 +1,8 @@
 "use client"
 
-import AppShell from "@/components/app-shell"
 import CategoriesPage from "./categories/page"
 
+// The root route opens the categories screen; that page owns its AppShell.
 export default function Page() {
-  return (
-    <AppShell>
-      <CategoriesPage />
-    </AppShell>
-  )
+  return <CategoriesPage />
 }

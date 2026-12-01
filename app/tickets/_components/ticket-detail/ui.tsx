@@ -4,6 +4,8 @@ import { useState } from "react"
 import type { ReactNode } from "react"
 import { Loader2, Save } from "lucide-react"
 
+import { StatusBadge } from "@/components/data-view"
+import type { BadgeTone } from "@/components/data-view"
 import { Button } from "@/components/ui/button"
 import {
   Field,
@@ -13,23 +15,18 @@ import {
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
-import { cn } from "@/lib/utils"
 
-const PILL_TONES: Record<string, string> = {
-  Approved: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
-  Rejected: "bg-destructive/10 text-destructive",
+const PILL_TONES: Record<string, BadgeTone> = {
+  Approved: "success",
+  Pending: "warning",
+  Rejected: "danger",
 }
 
 export function StatusPill({ status }: { status: string }) {
   return (
-    <span
-      className={cn(
-        "rounded-full px-2 py-0.5 text-xs font-medium",
-        PILL_TONES[status] ?? "bg-muted text-muted-foreground"
-      )}
-    >
+    <StatusBadge tone={PILL_TONES[status] ?? "muted"} dot={false}>
       {status}
-    </span>
+    </StatusBadge>
   )
 }
 

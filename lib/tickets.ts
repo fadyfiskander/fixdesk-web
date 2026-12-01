@@ -116,27 +116,6 @@ export function ticketStateLabel(state: RepairTicketState): string {
   return STATE_LABELS[state] ?? state
 }
 
-// Tone classes for the state badge, kept consistent with the other screens.
-export function ticketStateTone(state: RepairTicketState): string {
-  switch (state) {
-    case "Delivered":
-      return "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-    case "Ready":
-      return "bg-sky-500/10 text-sky-600 dark:text-sky-400"
-    case "InRepair":
-      return "bg-amber-500/10 text-amber-600 dark:text-amber-400"
-    case "AwaitingApproval":
-      return "bg-violet-500/10 text-violet-600 dark:text-violet-400"
-    case "Rejected":
-      return "bg-destructive/10 text-destructive"
-    case "Cancelled":
-      return "bg-muted text-muted-foreground"
-    case "Received":
-    default:
-      return "bg-muted text-foreground"
-  }
-}
-
 // A ticket is "closed" once it is delivered or cancelled and refuses edits.
 export function isTicketClosed(state: RepairTicketState): boolean {
   return state === "Delivered" || state === "Cancelled"

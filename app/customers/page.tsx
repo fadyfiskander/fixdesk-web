@@ -1,40 +1,55 @@
-
 "use client"
 
 //#region imports
-import { useEffect, useRef, useState } from "react"
-import type { FormEvent, ReactNode } from "react"
+import { useMemo, useState } from "react"
+import type { FormEvent } from "react"
 import {
   Loader2,
+  Mail,
+  MapPin,
+  MessageCircle,
   Pencil,
+  Phone,
   Plus,
-  RefreshCw,
   RotateCcw,
-  Search,
-  Tags,
+  StickyNote,
   Trash2,
-  X,
+  UserRound,
+  Users,
 } from "lucide-react"
 
 import AppShell from "@/components/app-shell"
-import { Button } from "@/components/ui/button"
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
-import { Field, FieldError, FieldLabel } from "@/components/ui/field"
+  ConfirmDialog,
+  DataList,
+  DataRow,
+  DetailActionLink,
+  DetailActions,
+  DetailFooter,
+  DetailIdentity,
+  DetailInfoList,
+  DetailInfoRow,
+  DetailMessage,
+  DetailPanel,
+  DetailPlaceholder,
+  FilterTabs,
+  FormDialog,
+  InitialsAvatar,
+  InlineAlert,
+  ListToolbar,
+  MasterDetail,
+  PageContainer,
+  PageHeader,
+  StatusBadge,
+} from "@/components/data-view"
+import { Button } from "@/components/ui/button"
+import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip"
+import { useAsyncData } from "@/lib/hooks/use-async-data"
+import { useRecordDetails } from "@/lib/hooks/use-record-details"
+import { getErrorMessage } from "@/lib/tickets"
 
 import {
   CreateCustomer,
@@ -58,7 +73,7 @@ type CustomerFormValues = {
   notes: string
 }
 
-const skeletonRows = [0, 1, 2]
+type StatusFilter = "all" | "active" | "deleted"
 
 const emptyForm: CustomerFormValues = {
   name: "",
@@ -68,6 +83,12 @@ const emptyForm: CustomerFormValues = {
   address: "",
   notes: "",
 }
+
+const statusFilters: { value: StatusFilter; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "active", label: "Active" },
+  { value: "deleted", label: "Deleted" },
+]
 
 //#endregion
 
@@ -92,53 +113,176 @@ function toFormValues(customer: Customer): CustomerFormValues {
   }
 }
 
-function getErrorMessage(error: unknown, fallback: string) {
-  return error instanceof Error && error.message ? error.message : fallback
+// Egyptian numbers: 01xxxxxxxxx -> 201xxxxxxxxx (adjust for other countries)
+function toWhatsAppNumber(phone: string) {
+  const digits = phone.replace(/\D/g, "")
+  if (digits.startsWith("00")) return digits.slice(2)
+  if (digits.startsWith("0")) return `20${digits.slice(1)}`
+  return digits
 }
 
 //#endregion
 
-//#region reusable components
+//#region detail panel
 
-function CustomerStatusBadge({ isDeleted }: { isDeleted: boolean }) {
-  return (
-    <span
-      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${
-        isDeleted
-          ? "bg-muted text-muted-foreground"
-          : "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-      }`}
-    >
-      <span
-        className={`size-1.5 rounded-full ${
-          isDeleted ? "bg-muted-foreground/50" : "bg-emerald-500"
-        }`}
-      />
-      {isDeleted ? "Deleted" : "Active"}
-    </span>
-  )
-}
-
-function CustomerDetailItem({
-  label,
-  children,
-  breakAll = false,
+function CustomerPanel({
+  customer,
+  isLoading,
+  error,
+  restoring,
+  onEdit,
+  onDelete,
+  onRestore,
 }: {
-  label: string
-  children: ReactNode
-  breakAll?: boolean
+  customer: Customer | null
+  isLoading: boolean
+  error: string | null
+  restoring: boolean
+  onEdit: (customer: Customer) => void
+  onDelete: (customer: Customer) => void
+  onRestore: (customer: Customer) => void
 }) {
+  if (!customer) {
+    return (
+      <DetailMessage destructive>
+        {error ?? "Customer not found."}
+      </DetailMessage>
+    )
+  }
+
+  const hasDetails = !isLoading && !error
+
   return (
-    <div className="flex items-center justify-between gap-4 px-4 py-3">
-      <dt className="shrink-0 text-muted-foreground">{label}</dt>
-      <dd
-        className={`min-w-0 text-end ${
-          breakAll ? "break-all" : "wrap-break-word"
-        }`}
-      >
-        {children}
-      </dd>
-    </div>
+    <DetailPanel>
+      <DetailIdentity
+        leading={
+          <InitialsAvatar
+            name={customer.name}
+            size="lg"
+            muted={customer.isDeleted}
+          />
+        }
+        title={customer.name}
+        badge={
+          <StatusBadge tone={customer.isDeleted ? "muted" : "success"}>
+            {customer.isDeleted ? "Deleted" : "Active"}
+          </StatusBadge>
+        }
+      />
+
+      <DetailActions>
+        <DetailActionLink href={`tel:${customer.phoneNumber}`} icon={<Phone />}>
+          Call
+        </DetailActionLink>
+
+        <DetailActionLink
+          href={`https://wa.me/${toWhatsAppNumber(customer.phoneNumber)}`}
+          icon={<MessageCircle />}
+          external
+        >
+          WhatsApp
+        </DetailActionLink>
+
+        {customer.email && (
+          <DetailActionLink href={`mailto:${customer.email}`} icon={<Mail />}>
+            Email
+          </DetailActionLink>
+        )}
+      </DetailActions>
+
+      <DetailInfoList>
+        <DetailInfoRow icon={<Phone />} label="Phone">
+          <div className="flex flex-col gap-0.5">
+            <bdi dir="ltr" className="text-start">
+              {customer.phoneNumber}
+            </bdi>
+
+            {customer.secondaryPhoneNumber && (
+              <bdi dir="ltr" className="text-start text-muted-foreground">
+                {customer.secondaryPhoneNumber}
+              </bdi>
+            )}
+          </div>
+        </DetailInfoRow>
+
+        <DetailInfoRow icon={<Mail />} label="Email">
+          {customer.email ? (
+            <span className="break-all">{customer.email}</span>
+          ) : (
+            <span className="text-muted-foreground">—</span>
+          )}
+        </DetailInfoRow>
+
+        <DetailInfoRow icon={<MapPin />} label="Address">
+          {isLoading ? (
+            <Skeleton className="h-4 w-40" />
+          ) : (
+            <span className="whitespace-pre-wrap">
+              {customer.address ?? (
+                <span className="text-muted-foreground">—</span>
+              )}
+            </span>
+          )}
+        </DetailInfoRow>
+
+        <DetailInfoRow icon={<StickyNote />} label="Notes">
+          {isLoading ? (
+            <Skeleton className="h-4 w-56" />
+          ) : (
+            <span className="whitespace-pre-wrap">
+              {customer.notes ?? (
+                <span className="text-muted-foreground">—</span>
+              )}
+            </span>
+          )}
+        </DetailInfoRow>
+      </DetailInfoList>
+
+      {error && (
+        <p role="alert" className="px-5 pt-3 text-xs text-destructive">
+          {error}
+        </p>
+      )}
+
+      <DetailFooter meta={<bdi>{customer.id}</bdi>}>
+        {customer.isDeleted ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={restoring}
+            onClick={() => onRestore(customer)}
+          >
+            {restoring ? <Loader2 className="animate-spin" /> : <RotateCcw />}
+            Restore
+          </Button>
+        ) : (
+          <>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={!hasDetails}
+              onClick={() => onEdit(customer)}
+            >
+              <Pencil />
+              Edit
+            </Button>
+
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+              onClick={() => onDelete(customer)}
+            >
+              <Trash2 />
+              Delete
+            </Button>
+          </>
+        )}
+      </DetailFooter>
+    </DetailPanel>
   )
 }
 
@@ -147,14 +291,10 @@ function CustomerDetailItem({
 function CustomersPage() {
   //#region state
 
-  const [customers, setCustomers] = useState<Customer[]>([])
-  const [isLoading, setIsLoading] = useState(true)
-  const [loadError, setLoadError] = useState<string | null>(null)
-  const [actionError, setActionError] = useState<string | null>(null)
-
-  // Search
   const [searchInput, setSearchInput] = useState("")
   const [searchTerm, setSearchTerm] = useState<string | null>(null)
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all")
+  const [actionError, setActionError] = useState<string | null>(null)
 
   // Create / Edit
   const [formIsOpen, setFormIsOpen] = useState(false)
@@ -168,104 +308,64 @@ function CustomersPage() {
     null
   )
 
-  // Delete
+  // Delete / restore
   const [customerToDelete, setCustomerToDelete] = useState<Customer | null>(
     null
   )
   const [deleteError, setDeleteError] = useState<string | null>(null)
   const [isDeleting, setIsDeleting] = useState(false)
-
-  // Restore
   const [restoringId, setRestoringId] = useState<string | null>(null)
-
-  // Details
-  const [detailsId, setDetailsId] = useState<string | null>(null)
-  const [details, setDetails] = useState<Customer | null>(null)
-  const [detailsError, setDetailsError] = useState<string | null>(null)
-  const [detailsIsLoading, setDetailsIsLoading] = useState(false)
-
-  // Requests
-  const latestRequestId = useRef(0)
-  const [reloadToken, setReloadToken] = useState(0)
 
   //#endregion
 
-  //#region data fetching
+  //#region data
 
-  useEffect(() => {
-    const requestId = ++latestRequestId.current
-
-    const request = searchTerm
-      ? SearchCustomers(searchTerm).then((data) =>
-          data.map(customerFromSummary)
-        )
-      : GetCustomers()
-
-    request
-      .then((data) => {
-        if (requestId !== latestRequestId.current) return
-
-        setCustomers(data)
-        setLoadError(null)
-      })
-      .catch((error) => {
-        if (requestId !== latestRequestId.current) return
-
-        setCustomers([])
-        setLoadError(
-          getErrorMessage(error, "Failed to load customers. Please try again.")
-        )
-      })
-      .finally(() => {
-        if (requestId === latestRequestId.current) {
-          setIsLoading(false)
-        }
-      })
-  }, [searchTerm, reloadToken])
-
-  useEffect(() => {
-    if (!detailsId) return
-
-    let isCancelled = false
-
-    const loadCustomer = async () => {
-      try {
-        const data = await GetCustomerById(detailsId)
-
-        if (isCancelled) return
-
-        if (data) {
-          setDetails(data)
-        } else {
-          setDetailsError("Customer not found.")
-        }
-      } catch (error) {
-        if (isCancelled) return
-
-        setDetailsError(
-          getErrorMessage(error, "Failed to load the customer details.")
-        )
-      } finally {
-        if (!isCancelled) {
-          setDetailsIsLoading(false)
-        }
-      }
+  const customersQuery = useAsyncData(
+    () =>
+      searchTerm
+        ? SearchCustomers(searchTerm).then((data) =>
+            data.map(customerFromSummary)
+          )
+        : GetCustomers(),
+    [searchTerm],
+    {
+      initialData: [] as Customer[],
+      errorMessage: "Failed to load customers. Please try again.",
+      resetOnError: true,
     }
+  )
 
-    void loadCustomer()
+  const details = useRecordDetails<Customer>(GetCustomerById, {
+    notFoundMessage: "Customer not found.",
+    errorMessage: "Failed to load the customer details.",
+  })
 
-    return () => {
-      isCancelled = true
-    }
-  }, [detailsId])
+  const customers = customersQuery.data
+
+  const visibleCustomers = useMemo(() => {
+    if (statusFilter === "all") return customers
+
+    return customers.filter((customer) =>
+      statusFilter === "deleted" ? customer.isDeleted : !customer.isDeleted
+    )
+  }, [customers, statusFilter])
+
+  // The panel shows the list data instantly, then fills in the full details.
+  const selectedCustomer = useMemo(() => {
+    if (!details.selectedId) return null
+
+    return (
+      (details.record?.id === details.selectedId ? details.record : null) ??
+      customers.find((customer) => customer.id === details.selectedId) ??
+      null
+    )
+  }, [details.selectedId, details.record, customers])
 
   //#endregion
 
   //#region search handlers
 
-  const handleSearch = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-
+  const handleSearch = () => {
     const term = searchInput.trim()
 
     if (!term) {
@@ -273,12 +373,10 @@ function CustomersPage() {
       return
     }
 
-    setIsLoading(true)
-    setLoadError(null)
     setActionError(null)
 
     if (term === searchTerm) {
-      setReloadToken((token) => token + 1)
+      customersQuery.reload()
     } else {
       setSearchTerm(term)
     }
@@ -289,16 +387,8 @@ function CustomersPage() {
     setActionError(null)
 
     if (searchTerm !== null) {
-      setIsLoading(true)
-      setLoadError(null)
       setSearchTerm(null)
     }
-  }
-
-  const retryLoadCustomers = () => {
-    setIsLoading(true)
-    setLoadError(null)
-    setReloadToken((token) => token + 1)
   }
 
   //#endregion
@@ -340,10 +430,7 @@ function CustomersPage() {
     }
   }
 
-  const updateFormValue = (
-    field: keyof CustomerFormValues,
-    value: string
-  ) => {
+  const updateFormValue = (field: keyof CustomerFormValues, value: string) => {
     setFormValues((current) => ({ ...current, [field]: value }))
   }
 
@@ -380,6 +467,16 @@ function CustomersPage() {
     try {
       if (editingCustomerId) {
         await UpdateCustomer(editingCustomerId, input)
+
+        // Keep the open panel in sync with the saved data.
+        if (details.selectedId === editingCustomerId) {
+          try {
+            const fresh = await GetCustomerById(editingCustomerId)
+            if (fresh) details.setRecord(fresh)
+          } catch {
+            // The list reload below will still refresh the basic fields.
+          }
+        }
       } else {
         await CreateCustomer(input)
 
@@ -388,7 +485,7 @@ function CustomersPage() {
       }
 
       setFormIsOpen(false)
-      setReloadToken((token) => token + 1)
+      customersQuery.reload()
     } catch (error) {
       setFormError(
         getErrorMessage(error, "Failed to save the customer. Please try again.")
@@ -402,6 +499,18 @@ function CustomersPage() {
 
   //#region delete / restore handlers
 
+  const setDeletedState = (id: string, isDeleted: boolean) => {
+    customersQuery.setData((current) =>
+      current.map((customer) =>
+        customer.id === id ? { ...customer, isDeleted } : customer
+      )
+    )
+
+    details.setRecord((current) =>
+      current && current.id === id ? { ...current, isDeleted } : current
+    )
+  }
+
   const handleDeleteCustomer = async () => {
     if (!customerToDelete || isDeleting) return
 
@@ -413,12 +522,7 @@ function CustomersPage() {
     try {
       await DeleteCustomer(id)
 
-      setCustomers((current) =>
-        current.map((customer) =>
-          customer.id === id ? { ...customer, isDeleted: true } : customer
-        )
-      )
-
+      setDeletedState(id, true)
       setCustomerToDelete(null)
     } catch (error) {
       setDeleteError(
@@ -440,12 +544,7 @@ function CustomersPage() {
 
     try {
       await RestoreCustomer(customer.id)
-
-      setCustomers((current) =>
-        current.map((item) =>
-          item.id === customer.id ? { ...item, isDeleted: false } : item
-        )
-      )
+      setDeletedState(customer.id, false)
     } catch (error) {
       setActionError(
         getErrorMessage(
@@ -458,43 +557,33 @@ function CustomersPage() {
     }
   }
 
-  //#endregion
-
-  //#region details handlers
-
-  const openDetails = (id: string) => {
-    setDetails(null)
-    setDetailsError(null)
-    setDetailsIsLoading(true)
-    setDetailsId(id)
-  }
-
-  const closeDetails = () => {
-    setDetailsId(null)
-    setDetails(null)
-    setDetailsError(null)
-    setDetailsIsLoading(false)
+  const askToDelete = (customer: Customer) => {
+    setDeleteError(null)
+    setCustomerToDelete(customer)
   }
 
   //#endregion
 
   //#region UI
 
+  const panel = (
+    <CustomerPanel
+      customer={selectedCustomer}
+      isLoading={details.isLoading}
+      error={details.error}
+      restoring={restoringId === details.selectedId}
+      onEdit={openEditDialog}
+      onDelete={askToDelete}
+      onRestore={handleRestoreCustomer}
+    />
+  )
+
   return (
-    <TooltipProvider delay={300}>
-      <div className="h-full w-full bg-grid px-4 py-7 sm:px-7 sm:py-9 lg:px-10">
-        {/* Header */}
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-semibold tracking-tight">
-              Customers
-            </h1>
-
-            <p className="mt-1 text-sm text-muted-foreground">
-              Manage your customers and their contact details.
-            </p>
-          </div>
-
+    <PageContainer>
+      <PageHeader
+        title="Customers"
+        description="Manage your customers and their contact details."
+        actions={
           <Button
             type="button"
             className="h-9 px-3.5"
@@ -503,532 +592,275 @@ function CustomersPage() {
             <Plus className="size-4" />
             Add customer
           </Button>
-        </div>
+        }
+      />
 
-        {/* Customers table */}
-        <section className="overflow-hidden rounded-xl border border-border bg-card shadow-xs">
-          {/* Table toolbar */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5">
-            <form
-              onSubmit={handleSearch}
-              className="flex min-w-0 flex-1 flex-wrap items-center gap-2"
+      <MasterDetail
+        hasSelection={details.selectedId !== null}
+        onCloseDetail={details.close}
+        title="Customer details"
+        description="Full information for this customer."
+        detail={panel}
+        placeholder={
+          <DetailPlaceholder icon={UserRound}>
+            Select a customer to see their details and contact them.
+          </DetailPlaceholder>
+        }
+      >
+        <DataList
+          ariaLabel="Customers"
+          items={visibleCustomers}
+          getKey={(customer) => customer.id}
+          selectedKey={details.selectedId}
+          isLoading={customersQuery.isLoading}
+          showSkeleton={customersQuery.showSkeleton}
+          isRefreshing={customersQuery.isRefreshing}
+          error={customersQuery.error}
+          onRetry={customersQuery.retry}
+          banner={
+            actionError ? <InlineAlert>{actionError}</InlineAlert> : undefined
+          }
+          toolbar={
+            <ListToolbar
+              search={{
+                value: searchInput,
+                onChange: setSearchInput,
+                onSubmit: handleSearch,
+                onClear: searchTerm ? clearSearch : undefined,
+                placeholder: "Search by name or phone",
+                ariaLabel: "Search customers",
+              }}
+              summary={
+                customersQuery.isLoading
+                  ? "Loading…"
+                  : `${visibleCustomers.length} ${
+                      visibleCustomers.length === 1 ? "customer" : "customers"
+                    }`
+              }
             >
-              <div className="relative min-w-0 flex-1 sm:max-w-xs">
-                <Search
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-s-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+              <FilterTabs
+                options={statusFilters}
+                value={statusFilter}
+                onChange={setStatusFilter}
+                ariaLabel="Filter customers by status"
+              />
+            </ListToolbar>
+          }
+          empty={{
+            icon: Users,
+            title: searchTerm
+              ? "No customers match your search."
+              : statusFilter === "deleted"
+                ? "No deleted customers."
+                : "No customers yet. Add your first one.",
+            action:
+              !searchTerm && statusFilter !== "deleted" ? (
+                <Button type="button" size="sm" onClick={openCreateDialog}>
+                  <Plus />
+                  Add customer
+                </Button>
+              ) : undefined,
+          }}
+          renderRow={(customer, { selected }) => (
+            <DataRow
+              selected={selected}
+              onSelect={() => details.open(customer.id)}
+              leading={
+                <InitialsAvatar
+                  name={customer.name}
+                  muted={customer.isDeleted}
                 />
+              }
+              title={customer.name}
+              muted={customer.isDeleted}
+              description={
+                <>
+                  <bdi dir="ltr">{customer.phoneNumber}</bdi>
 
-                <Input
-                  value={searchInput}
-                  onChange={(event) => setSearchInput(event.target.value)}
-                  placeholder="Search by name or phone"
-                  aria-label="Search customers"
-                  autoComplete="off"
-                  className="h-8 ps-8"
-                />
-              </div>
-
-              <Button type="submit" size="xs" variant="outline">
-                <Search />
-                Search
-              </Button>
-
-              {searchTerm && (
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="ghost"
-                  onClick={clearSearch}
-                >
-                  <X />
-                  Clear
-                </Button>
-              )}
-            </form>
-
-            <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-              {isLoading
-                ? "Loading…"
-                : `${customers.length} ${
-                    customers.length === 1 ? "customer" : "customers"
-                  }`}
-            </span>
-          </div>
-
-          {actionError && (
-            <div
-              role="alert"
-              className="border-b border-border bg-destructive/10 px-5 py-2.5 text-xs text-destructive"
-            >
-              {actionError}
-            </div>
-          )}
-
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-175 border-collapse text-start">
-              <thead>
-                <tr className="bg-muted/40 text-xs font-medium text-muted-foreground">
-                  <th className="px-5 py-2.5 text-start">Name</th>
-                  <th className="px-5 py-2.5 text-start">Phone</th>
-                  <th className="px-5 py-2.5 text-start">Email</th>
-                  <th className="px-5 py-2.5 text-start">Status</th>
-                  <th className="px-5 py-2.5 text-end">Actions</th>
-                </tr>
-              </thead>
-
-              <tbody>
-                {isLoading &&
-                  skeletonRows.map((row) => (
-                    <tr
-                      key={`skeleton-${row}`}
-                      className="border-t border-border/70"
-                    >
-                      <td className="px-5 py-4">
-                        <Skeleton className="h-4 w-36" />
-                      </td>
-
-                      <td className="px-5 py-4">
-                        <Skeleton className="h-4 w-28" />
-                      </td>
-
-                      <td className="px-5 py-4">
-                        <Skeleton className="h-4 w-36" />
-                      </td>
-
-                      <td className="px-5 py-4">
-                        <Skeleton className="h-6 w-20 rounded-full" />
-                      </td>
-
-                      <td className="px-5 py-4">
-                        <Skeleton className="ms-auto h-6 w-24" />
-                      </td>
-                    </tr>
-                  ))}
-
-                {!isLoading &&
-                  customers.map((customer) => (
-                    <tr
-                      key={customer.id}
-                      className="group border-t border-border/70 text-sm transition-colors hover:bg-muted/30"
-                    >
-                      <td className="h-14 px-5">
-                        <Button
-                          type="button"
-                          variant="link"
-                          className="h-auto p-0 text-sm font-medium text-foreground hover:underline"
-                          onClick={() => openDetails(customer.id)}
-                        >
-                          {customer.name}
-                        </Button>
-                      </td>
-
-                      <td className="h-14 px-5">
-                        <div className="flex flex-col gap-0.5">
-                          <bdi dir="ltr" className="text-start">
-                            {customer.phoneNumber}
-                          </bdi>
-
-                          {customer.secondaryPhoneNumber && (
-                            <bdi
-                              dir="ltr"
-                              className="text-start text-xs text-muted-foreground"
-                            >
-                              {customer.secondaryPhoneNumber}
-                            </bdi>
-                          )}
-                        </div>
-                      </td>
-
-                      <td className="h-14 px-5 text-muted-foreground">
-                        {customer.email ? (
-                          <span className="break-all">{customer.email}</span>
-                        ) : (
-                          "—"
-                        )}
-                      </td>
-
-                      <td className="h-14 px-5">
-                        <CustomerStatusBadge
-                          isDeleted={customer.isDeleted}
-                        />
-                      </td>
-
-                      <td className="h-14 px-5 text-end">
-                        {customer.isDeleted ? (
-                          <Button
-                            type="button"
-                            size="xs"
-                            variant="ghost"
-                            disabled={restoringId === customer.id}
-                            onClick={() => handleRestoreCustomer(customer)}
-                          >
-                            {restoringId === customer.id ? (
-                              <Loader2 className="animate-spin" />
-                            ) : (
-                              <RotateCcw />
-                            )}
-                            Restore
-                          </Button>
-                        ) : (
-                          <div className="flex items-center justify-end gap-1">
-                            <Tooltip>
-                              <TooltipTrigger
-                                render={
-                                  <Button
-                                    type="button"
-                                    size="icon-xs"
-                                    variant="ghost"
-                                    className="text-muted-foreground md:opacity-0 md:transition-opacity md:group-hover:opacity-100 md:focus-visible:opacity-100"
-                                    disabled={loadingCustomerId === customer.id}
-                                    aria-label={`Edit ${customer.name}`}
-                                    onClick={() => openEditDialog(customer)}
-                                  />
-                                }
-                              >
-                                {loadingCustomerId === customer.id ? (
-                                  <Loader2 className="animate-spin" />
-                                ) : (
-                                  <Pencil />
-                                )}
-                              </TooltipTrigger>
-                              <TooltipContent>Edit</TooltipContent>
-                            </Tooltip>
-
-                            <Button
-                              type="button"
-                              size="xs"
-                              variant="ghost"
-                              className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                              onClick={() => {
-                                setDeleteError(null)
-                                setCustomerToDelete(customer)
-                              }}
-                            >
-                              <Trash2 />
-                              Delete
-                            </Button>
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-
-                {!isLoading && customers.length === 0 && (
-                  <tr>
-                    <td colSpan={5} className="px-5 py-14 text-center">
-                      {loadError ? (
-                        <div className="flex flex-col items-center gap-3">
-                          <span className="text-sm text-destructive">
-                            {loadError}
-                          </span>
-
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={retryLoadCustomers}
-                          >
-                            <RefreshCw />
-                            Try again
-                          </Button>
-                        </div>
-                      ) : (
-                        <div className="flex flex-col items-center gap-2 text-muted-foreground">
-                          <Tags className="size-8 opacity-50" />
-
-                          <p className="text-sm">
-                            {searchTerm
-                              ? "No customers match your search."
-                              : "No customers yet. Add your first one."}
-                          </p>
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </section>
-
-        {/* Create / edit customer */}
-        <Dialog
-          open={formIsOpen}
-          onOpenChange={(open) => {
-            if (!open && isSaving) return
-
-            setFormIsOpen(open)
-
-            if (!open) {
-              setFormError(null)
-            }
-          }}
-        >
-          <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-lg">
-            <form onSubmit={handleSaveCustomer} className="space-y-5">
-              <DialogHeader>
-                <DialogTitle>
-                  {editingCustomerId ? "Edit customer" : "Add customer"}
-                </DialogTitle>
-
-                <DialogDescription>
-                  {editingCustomerId
-                    ? "Update this customer's details."
-                    : "Add a new customer to your records."}
-                </DialogDescription>
-              </DialogHeader>
-
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Field className="sm:col-span-2">
-                  <FieldLabel htmlFor="customer-name">Name</FieldLabel>
-
-                  <Input
-                    id="customer-name"
-                    value={formValues.name}
-                    onChange={(event) =>
-                      updateFormValue("name", event.target.value)
-                    }
-                    placeholder="Customer name"
-                    autoComplete="name"
-                    autoFocus
-                    disabled={isSaving}
-                    aria-invalid={formError ? true : undefined}
-                  />
-                </Field>
-
-                <Field>
-                  <FieldLabel htmlFor="customer-phone">
-                    Phone number
-                  </FieldLabel>
-
-                  <Input
-                    id="customer-phone"
-                    type="tel"
-                    value={formValues.phoneNumber}
-                    onChange={(event) =>
-                      updateFormValue("phoneNumber", event.target.value)
-                    }
-                    placeholder="Phone number"
-                    autoComplete="tel"
-                    disabled={isSaving}
-                    aria-invalid={formError ? true : undefined}
-                  />
-                </Field>
-
-                <Field>
-                  <FieldLabel htmlFor="customer-secondary-phone">
-                    Secondary phone
-                  </FieldLabel>
-
-                  <Input
-                    id="customer-secondary-phone"
-                    type="tel"
-                    value={formValues.secondaryPhoneNumber}
-                    onChange={(event) =>
-                      updateFormValue("secondaryPhoneNumber", event.target.value)
-                    }
-                    placeholder="Optional"
-                    autoComplete="tel"
-                    disabled={isSaving}
-                  />
-                </Field>
-
-                <Field className="sm:col-span-2">
-                  <FieldLabel htmlFor="customer-email">Email</FieldLabel>
-
-                  <Input
-                    id="customer-email"
-                    type="email"
-                    value={formValues.email}
-                    onChange={(event) =>
-                      updateFormValue("email", event.target.value)
-                    }
-                    placeholder="Optional"
-                    autoComplete="email"
-                    disabled={isSaving}
-                  />
-                </Field>
-
-                <Field className="sm:col-span-2">
-                  <FieldLabel htmlFor="customer-address">Address</FieldLabel>
-
-                  <Textarea
-                    id="customer-address"
-                    value={formValues.address}
-                    onChange={(event) =>
-                      updateFormValue("address", event.target.value)
-                    }
-                    placeholder="Optional"
-                    rows={2}
-                    disabled={isSaving}
-                  />
-                </Field>
-
-                <Field className="sm:col-span-2">
-                  <FieldLabel htmlFor="customer-notes">Notes</FieldLabel>
-
-                  <Textarea
-                    id="customer-notes"
-                    value={formValues.notes}
-                    onChange={(event) =>
-                      updateFormValue("notes", event.target.value)
-                    }
-                    placeholder="Optional"
-                    rows={3}
-                    disabled={isSaving}
-                  />
-                </Field>
-              </div>
-
-              <FieldError>{formError}</FieldError>
-
-              <div className="flex justify-end gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={isSaving}
-                  onClick={() => setFormIsOpen(false)}
-                >
-                  Cancel
-                </Button>
-
-                <Button type="submit" disabled={isSaving}>
-                  {isSaving && <Loader2 className="animate-spin" />}
-                  {editingCustomerId ? "Save changes" : "Create customer"}
-                </Button>
-              </div>
-            </form>
-          </DialogContent>
-        </Dialog>
-
-        {/* Delete confirmation */}
-        <Dialog
-          open={customerToDelete !== null}
-          onOpenChange={(open) => {
-            if (!open && !isDeleting) {
-              setCustomerToDelete(null)
-              setDeleteError(null)
-            }
-          }}
-        >
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Delete customer</DialogTitle>
-
-              <DialogDescription>
-                “{customerToDelete?.name}” will be soft deleted. The customer
-                can be restored later.
-              </DialogDescription>
-            </DialogHeader>
-
-            <FieldError>{deleteError}</FieldError>
-
-            <div className="flex justify-end gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                disabled={isDeleting}
-                onClick={() => {
-                  setCustomerToDelete(null)
-                  setDeleteError(null)
-                }}
-              >
-                Cancel
-              </Button>
-
-              <Button
-                type="button"
-                variant="destructive"
-                disabled={isDeleting}
-                onClick={handleDeleteCustomer}
-              >
-                {isDeleting && <Loader2 className="animate-spin" />}
-                Delete
-              </Button>
-            </div>
-          </DialogContent>
-        </Dialog>
-
-        {/* Customer details */}
-        <Dialog
-          open={detailsId !== null}
-          onOpenChange={(open) => {
-            if (!open) {
-              closeDetails()
-            }
-          }}
-        >
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Customer details</DialogTitle>
-
-              <DialogDescription>
-                Full information for this customer.
-              </DialogDescription>
-            </DialogHeader>
-
-            {detailsIsLoading ? (
-              <div className="space-y-3">
-                <Skeleton className="h-4 w-full" />
-                <Skeleton className="h-4 w-3/4" />
-                <Skeleton className="h-4 w-2/3" />
-              </div>
-            ) : detailsError ? (
-              <p className="text-sm text-destructive">{detailsError}</p>
-            ) : details ? (
-              <dl className="divide-y divide-border rounded-lg border border-border text-sm">
-                <CustomerDetailItem label="Name">
-                  {details.name}
-                </CustomerDetailItem>
-
-                <CustomerDetailItem label="Status">
-                  <CustomerStatusBadge isDeleted={details.isDeleted} />
-                </CustomerDetailItem>
-
-                <CustomerDetailItem label="Phone">
-                  <bdi dir="ltr">{details.phoneNumber}</bdi>
-                </CustomerDetailItem>
-
-                <CustomerDetailItem label="Secondary phone">
-                  {details.secondaryPhoneNumber ? (
-                    <bdi dir="ltr">{details.secondaryPhoneNumber}</bdi>
-                  ) : (
-                    "—"
+                  {customer.email && (
+                    <span className="hidden truncate sm:inline">
+                      {customer.email}
+                    </span>
                   )}
-                </CustomerDetailItem>
+                </>
+              }
+              actions={
+                customer.isDeleted ? (
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                    disabled={restoringId === customer.id}
+                    onClick={() => handleRestoreCustomer(customer)}
+                  >
+                    {restoringId === customer.id ? (
+                      <Loader2 className="animate-spin" />
+                    ) : (
+                      <RotateCcw />
+                    )}
+                    Restore
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    size="icon-xs"
+                    variant="ghost"
+                    className="text-muted-foreground"
+                    disabled={loadingCustomerId === customer.id}
+                    aria-label={`Edit ${customer.name}`}
+                    title="Edit"
+                    onClick={() => openEditDialog(customer)}
+                  >
+                    {loadingCustomerId === customer.id ? (
+                      <Loader2 className="animate-spin" />
+                    ) : (
+                      <Pencil />
+                    )}
+                  </Button>
+                )
+              }
+              actionsReveal={!customer.isDeleted}
+            />
+          )}
+        />
+      </MasterDetail>
 
-                <CustomerDetailItem label="Email" breakAll>
-                  {details.email ?? "—"}
-                </CustomerDetailItem>
+      <FormDialog
+        open={formIsOpen}
+        onOpenChange={(open) => {
+          setFormIsOpen(open)
 
-                <CustomerDetailItem label="Address">
-                  <span className="whitespace-pre-wrap">
-                    {details.address ?? "—"}
-                  </span>
-                </CustomerDetailItem>
+          if (!open) {
+            setFormError(null)
+          }
+        }}
+        title={editingCustomerId ? "Edit customer" : "Add customer"}
+        description={
+          editingCustomerId
+            ? "Update this customer's details."
+            : "Add a new customer to your records."
+        }
+        error={formError}
+        isSaving={isSaving}
+        submitLabel={editingCustomerId ? "Save changes" : "Create customer"}
+        onSubmit={handleSaveCustomer}
+      >
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field className="sm:col-span-2">
+            <FieldLabel htmlFor="customer-name">Name</FieldLabel>
 
-                <CustomerDetailItem label="Notes">
-                  <span className="whitespace-pre-wrap">
-                    {details.notes ?? "—"}
-                  </span>
-                </CustomerDetailItem>
+            <Input
+              id="customer-name"
+              value={formValues.name}
+              onChange={(event) => updateFormValue("name", event.target.value)}
+              placeholder="Customer name"
+              autoComplete="name"
+              autoFocus
+              disabled={isSaving}
+              aria-invalid={formError ? true : undefined}
+            />
+          </Field>
 
-                <CustomerDetailItem label="ID" breakAll>
-                  <bdi>{details.id}</bdi>
-                </CustomerDetailItem>
-              </dl>
-            ) : null}
+          <Field>
+            <FieldLabel htmlFor="customer-phone">Phone number</FieldLabel>
 
-            <div className="flex justify-end">
-              <Button type="button" variant="outline" onClick={closeDetails}>
-                Close
-              </Button>
-            </div>
-          </DialogContent>
-        </Dialog>
-      </div>
-    </TooltipProvider>
+            <Input
+              id="customer-phone"
+              type="tel"
+              value={formValues.phoneNumber}
+              onChange={(event) =>
+                updateFormValue("phoneNumber", event.target.value)
+              }
+              placeholder="Phone number"
+              autoComplete="tel"
+              disabled={isSaving}
+              aria-invalid={formError ? true : undefined}
+            />
+          </Field>
+
+          <Field>
+            <FieldLabel htmlFor="customer-secondary-phone">
+              Secondary phone
+            </FieldLabel>
+
+            <Input
+              id="customer-secondary-phone"
+              type="tel"
+              value={formValues.secondaryPhoneNumber}
+              onChange={(event) =>
+                updateFormValue("secondaryPhoneNumber", event.target.value)
+              }
+              placeholder="Optional"
+              autoComplete="tel"
+              disabled={isSaving}
+            />
+          </Field>
+
+          <Field className="sm:col-span-2">
+            <FieldLabel htmlFor="customer-email">Email</FieldLabel>
+
+            <Input
+              id="customer-email"
+              type="email"
+              value={formValues.email}
+              onChange={(event) => updateFormValue("email", event.target.value)}
+              placeholder="Optional"
+              autoComplete="email"
+              disabled={isSaving}
+            />
+          </Field>
+
+          <Field className="sm:col-span-2">
+            <FieldLabel htmlFor="customer-address">Address</FieldLabel>
+
+            <Textarea
+              id="customer-address"
+              value={formValues.address}
+              onChange={(event) =>
+                updateFormValue("address", event.target.value)
+              }
+              placeholder="Optional"
+              rows={2}
+              disabled={isSaving}
+            />
+          </Field>
+
+          <Field className="sm:col-span-2">
+            <FieldLabel htmlFor="customer-notes">Notes</FieldLabel>
+
+            <Textarea
+              id="customer-notes"
+              value={formValues.notes}
+              onChange={(event) => updateFormValue("notes", event.target.value)}
+              placeholder="Optional"
+              rows={3}
+              disabled={isSaving}
+            />
+          </Field>
+        </div>
+      </FormDialog>
+
+      <ConfirmDialog
+        open={customerToDelete !== null}
+        onOpenChange={(open) => {
+          if (!open && !isDeleting) {
+            setCustomerToDelete(null)
+            setDeleteError(null)
+          }
+        }}
+        title="Delete customer"
+        description={
+          <>
+            “{customerToDelete?.name}” will be soft deleted. The customer can be
+            restored later.
+          </>
+        }
+        confirmLabel="Delete"
+        onConfirm={handleDeleteCustomer}
+        isConfirming={isDeleting}
+        error={deleteError}
+      />
+    </PageContainer>
   )
 
   //#endregion

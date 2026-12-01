@@ -11,12 +11,17 @@ import {
   Loader2,
   MapPin,
   Phone,
-  RefreshCw,
   Store,
   Wrench,
 } from "lucide-react"
 
 import AppShell from "@/components/app-shell"
+import {
+  ErrorState,
+  PageContainer,
+  PageHeader,
+  SectionCard,
+} from "@/components/data-view"
 import { Button } from "@/components/ui/button"
 import {
   Field,
@@ -123,46 +128,9 @@ function SettingsToggle({
 
 //#endregion
 
-//#region section shell
-
-function SettingsSection({
-  icon: Icon,
-  title,
-  description,
-  children,
-}: {
-  icon: typeof Store
-  title: string
-  description: string
-  children: React.ReactNode
-}) {
-  return (
-    <section className="overflow-hidden rounded-xl border border-border bg-card shadow-xs">
-      <div className="flex items-start gap-3 border-b border-border px-5 py-4">
-        <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-          <Icon className="size-4" strokeWidth={1.8} />
-        </span>
-
-        <div>
-          <h2 className="font-heading text-sm font-medium">{title}</h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>
-        </div>
-      </div>
-
-      <div className="space-y-5 px-5 py-5">{children}</div>
-    </section>
-  )
-}
-
-//#endregion
-
 //#region shop preview
 
-function ShopPreviewCard({
-  values,
-}: {
-  values: ShopSettingsFormValues
-}) {
+function ShopPreviewCard({ values }: { values: ShopSettingsFormValues }) {
   const shopName = values.shopName.trim()
   const fee = amountToCents(values.inspectionFee)
 
@@ -210,7 +178,7 @@ function ShopPreviewCard({
             <div className="flex items-start gap-3 px-3.5 py-2.5">
               <MapPin className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
               <dt className="sr-only">Address</dt>
-              <dd className="min-w-0 whitespace-pre-line wrap-break-word">
+              <dd className="min-w-0 wrap-break-word whitespace-pre-line">
                 {values.address.trim() ? (
                   values.address.trim()
                 ) : (
@@ -298,9 +266,7 @@ function SettingsPage() {
             phoneNumber: settings.phoneNumber ?? "",
             address: settings.address ?? "",
             inspectionFeeEnabled: settings.inspectionFeeEnabled,
-            inspectionFee: centsToAmount(
-              settings.defaultInspectionFeeInCents
-            ),
+            inspectionFee: centsToAmount(settings.defaultInspectionFeeInCents),
           }
 
           setValues(loaded)
@@ -365,10 +331,7 @@ function SettingsPage() {
       ? amountToCents(values.inspectionFee)
       : 0
 
-    if (
-      values.inspectionFeeEnabled &&
-      (feeCents === null || feeCents < 0)
-    ) {
+    if (values.inspectionFeeEnabled && (feeCents === null || feeCents < 0)) {
       setSaveError("Enter a valid inspection fee of zero or more.")
       return
     }
@@ -406,7 +369,7 @@ function SettingsPage() {
 
   if (isLoading) {
     return (
-      <div className="h-full w-full bg-grid px-4 py-7 sm:px-7 sm:py-9 lg:px-10">
+      <PageContainer>
         <div className="mb-6">
           <Skeleton className="h-7 w-40" />
           <Skeleton className="mt-2 h-4 w-72" />
@@ -420,56 +383,49 @@ function SettingsPage() {
 
           <Skeleton className="h-72 rounded-xl" />
         </div>
-      </div>
+      </PageContainer>
     )
   }
 
   if (loadError) {
     return (
-      <div className="h-full w-full bg-grid px-4 py-7 sm:px-7 sm:py-9 lg:px-10">
-        <div className="mb-6">
-          <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Manage your shop profile and inspection policy.
-          </p>
-        </div>
+      <PageContainer>
+        <PageHeader
+          title="Settings"
+          description="Manage your shop profile and inspection policy."
+        />
 
-        <div className="flex flex-col items-center gap-3 rounded-xl border border-border bg-card px-5 py-14 text-center shadow-xs">
-          <span className="text-sm text-destructive">{loadError}</span>
-
-          <Button type="button" variant="outline" size="sm" onClick={retryLoad}>
-            <RefreshCw />
-            Try again
-          </Button>
+        <div className="overflow-hidden rounded-xl border border-border bg-card shadow-xs">
+          <ErrorState
+            message={loadError}
+            onRetry={retryLoad}
+            className="py-16"
+          />
         </div>
-      </div>
+      </PageContainer>
     )
   }
 
   //#endregion
 
   return (
-    <div className="h-full w-full bg-grid px-4 py-7 sm:px-7 sm:py-9 lg:px-10">
-      {/* ───────── Region: Page header ───────── */}
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Manage your shop profile and inspection policy.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          {updatedLabel ? (
-            <>
-              <BadgeCheck className="size-4 text-emerald-500" />
-              <span className="tabular-nums">Saved {updatedLabel}</span>
-            </>
-          ) : (
-            <span>Not saved yet</span>
-          )}
-        </div>
-      </div>
+    <PageContainer>
+      <PageHeader
+        title="Settings"
+        description="Manage your shop profile and inspection policy."
+        actions={
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            {updatedLabel ? (
+              <>
+                <BadgeCheck className="size-4 text-emerald-500" />
+                <span className="tabular-nums">Saved {updatedLabel}</span>
+              </>
+            ) : (
+              <span>Not saved yet</span>
+            )}
+          </div>
+        }
+      />
 
       {!hasSavedSettings && (
         <div className="mb-6 flex items-start gap-3 rounded-xl border border-border bg-muted/40 px-4 py-3">
@@ -487,7 +443,7 @@ function SettingsPage() {
       >
         <div className="space-y-6">
           {/* ───────── Region: Shop details ───────── */}
-          <SettingsSection
+          <SectionCard
             icon={Store}
             title="Shop details"
             description="Shown on tickets, receipts, and customer-facing documents."
@@ -544,17 +500,15 @@ function SettingsPage() {
                 name="address"
                 rows={3}
                 value={values.address}
-                onChange={(event) =>
-                  updateValue("address", event.target.value)
-                }
+                onChange={(event) => updateValue("address", event.target.value)}
                 placeholder="Street, city, and any landmark"
                 disabled={isSaving}
               />
             </Field>
-          </SettingsSection>
+          </SectionCard>
 
           {/* ───────── Region: Inspection policy ───────── */}
-          <SettingsSection
+          <SectionCard
             icon={ClipboardCheck}
             title="Inspection policy"
             description="Control whether checking a device carries a fee."
@@ -568,8 +522,7 @@ function SettingsPage() {
                   Charge an inspection fee
                 </label>
                 <p className="mt-0.5 text-xs text-muted-foreground">
-                  When on, a fee is added to tickets that include an
-                  inspection.
+                  When on, a fee is added to tickets that include an inspection.
                 </p>
               </div>
 
@@ -612,7 +565,7 @@ function SettingsPage() {
                 Applied to new tickets by default. Each ticket can override it.
               </FieldDescription>
             </Field>
-          </SettingsSection>
+          </SectionCard>
         </div>
 
         <ShopPreviewCard values={values} />
@@ -654,7 +607,7 @@ function SettingsPage() {
           </div>
         </div>
       </form>
-    </div>
+    </PageContainer>
   )
 }
 
